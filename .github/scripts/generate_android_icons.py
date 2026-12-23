@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
 ENCODED_SOURCE = ROOT / ".github/assets/brand-mark-256-q70.webp.b64"
-EXPECTED_SOURCE_SHA256 = "7bcc351a5341f7f2f19f663cfdbb1542bf42843a7a1d91a1c1c2eadea2b09c07"
+EXPECTED_SOURCE_SHA256 = "5f46291274ef4d61c1d656d66f1c2fcbb213d239a74142669854a0a9d19a3227"
 SOURCE = ROOT / "public/brand-master.webp"
 PUBLIC = ROOT / "public"
 BACKGROUND = (18, 16, 12, 255)
