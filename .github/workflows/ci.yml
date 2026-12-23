@@ -16,7 +16,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/icon-venv"
           "$RUNNER_TEMP/icon-venv/bin/pip" install --quiet Pillow CairoSVG
-          "$RUNNER_TEMP/icon-venv/bin/python" .github/scripts/generate_android_icons.py
+          echo "$RUNNER_TEMP/icon-venv/bin" >> "$GITHUB_PATH"
       - run: npm install --no-audit --no-fund
       - run: npm test
       - run: npm run build
