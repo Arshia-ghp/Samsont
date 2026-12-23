@@ -1,84 +1,62 @@
 #!/usr/bin/env python3
-"""Build all Samsont PWA and Capacitor 6 icons from the supplied panther mark."""
-from collections import deque
+"""Generate Samsont's PWA and Android icons from the canonical user-selected mark."""
 from pathlib import Path
 import argparse
+import base64
+import io
 from PIL import Image, ImageDraw
 
-SOURCE = Path("public/brand-master.webp")
+ROOT = Path(__file__).resolve().parents[2]
+ENCODED_SOURCE = ROOT / ".github/assets/brand-mark-256-q70.webp.b64"
+SOURCE = ROOT / "public/brand-master.webp"
+PUBLIC = ROOT / "public"
 BACKGROUND = (18, 16, 12, 255)
-BACKGROUND_TOLERANCE = 10
 DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 
 
-def load_master(size: int = 512) -> Image.Image:
-    if not SOURCE.exists():
-        raise SystemExit(f"Missing brand source image: {SOURCE}")
-    image = Image.open(SOURCE).convert("RGB")
-    if image.width != image.height:
-        raise SystemExit(f"Brand source must be square, got {image.size}")
-    return image.resize((size, size), Image.Resampling.LANCZOS).convert("RGBA")
+def materialize_source() -> None:
+    """Decode the exact uploaded transparent artwork kept as a text-safe source."""
+    if not ENCODED_SOURCE.is_file():
+        raise SystemExit(f"Missing canonical logo source: {ENCODED_SOURCE}")
+    try:
+        raw = base64.b64decode(ENCODED_SOURCE.read_text(encoding="ascii").strip(), validate=True)
+        with Image.open(io.BytesIO(raw)) as image:
+            image.verify()
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.format != "WEBP" or image.size != (256, 256):
+                raise ValueError(f"Expected a 256x256 WebP, got {image.format} {image.size}")
+            rgba = image.convert("RGBA")
+            alpha_extrema = rgba.getchannel("A").getextrema()
+            if alpha_extrema[0] != 0 or alpha_extrema[1] == 0:
+                raise ValueError("The uploaded logo must preserve transparency")
+        SOURCE.parent.mkdir(parents=True, exist_ok=True)
+        SOURCE.write_bytes(raw)
+    except Exception as error:
+        raise SystemExit(f"Could not decode the canonical Samsont logo: {error}") from error
 
 
-def remove_connected_background(image: Image.Image) -> Image.Image:
-    """Make only the outside-connected matte background transparent."""
-    result = image.copy().convert("RGBA")
-    pixels = result.load()
-    width, height = result.size
-    background = pixels[0, 0][:3]
-    visited = bytearray(width * height)
-    queue = deque()
-
-    def visit(x: int, y: int) -> None:
-        index = y * width + x
-        if visited[index]:
-            return
-        visited[index] = 1
-        red, green, blue, _ = pixels[x, y]
-        if max(
-            abs(red - background[0]),
-            abs(green - background[1]),
-            abs(blue - background[2]),
-        ) <= BACKGROUND_TOLERANCE:
-            pixels[x, y] = (red, green, blue, 0)
-            queue.append((x, y))
-
-    for x in range(width):
-        visit(x, 0)
-        visit(x, height - 1)
-    for y in range(height):
-        visit(0, y)
-        visit(width - 1, y)
-
-    while queue:
-        x, y = queue.popleft()
-        if x > 0:
-            visit(x - 1, y)
-        if x + 1 < width:
-            visit(x + 1, y)
-        if y > 0:
-            visit(x, y - 1)
-        if y + 1 < height:
-            visit(x, y + 1)
-
-    if result.getchannel("A").getbbox() is None:
-        raise RuntimeError("The supplied logo became fully transparent")
-    return result
+def load_source(size: int = 512) -> Image.Image:
+    if not SOURCE.is_file():
+        materialize_source()
+    with Image.open(SOURCE) as image:
+        if image.mode != "RGBA":
+            image = image.convert("RGBA")
+        return image.resize((size, size), Image.Resampling.LANCZOS)
 
 
 def make_square_icon(size: int) -> Image.Image:
-    master = load_master(size)
+    """Composite the transparent artwork over the app's matte-black launcher field."""
     canvas = Image.new("RGBA", (size, size), BACKGROUND)
-    canvas.alpha_composite(master)
+    canvas.alpha_composite(load_source(size))
     return canvas
 
 
 def make_maskable_icon(size: int) -> Image.Image:
-    """Place the mark inside the central adaptive-icon safe area."""
-    artwork = remove_connected_background(load_master(size))
+    """Keep the full mark, including its shadow, inside the adaptive safe area."""
+    artwork = load_source(size)
     bbox = artwork.getchannel("A").getbbox()
     if bbox is None:
-        raise RuntimeError("The maskable panther artwork is empty")
+        raise RuntimeError("The transparent brand mark has no visible pixels")
     artwork = artwork.crop(bbox)
     safe_size = int(size * 0.66)
     artwork.thumbnail((safe_size, safe_size), Image.Resampling.LANCZOS)
@@ -96,26 +74,26 @@ def make_round_icon(image: Image.Image, size: int) -> Image.Image:
 
 
 def make_adaptive_foreground(size: int) -> Image.Image:
-    artwork = remove_connected_background(load_master(512))
-    alpha_bbox = artwork.getchannel("A").getbbox()
-    if alpha_bbox is None:
-        raise RuntimeError("The transparent panther artwork is empty")
-    artwork = artwork.crop(alpha_bbox)
-    max_size = int(size * 0.66)
-    artwork.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+    artwork = load_source(512)
+    bbox = artwork.getchannel("A").getbbox()
+    if bbox is None:
+        raise RuntimeError("The transparent adaptive icon artwork is empty")
+    artwork = artwork.crop(bbox)
+    maximum = int(size * 0.66)
+    artwork.thumbnail((maximum, maximum), Image.Resampling.LANCZOS)
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     canvas.alpha_composite(artwork, ((size - artwork.width) // 2, (size - artwork.height) // 2))
     return canvas
 
 
 def generate_pwa_icons() -> None:
-    public = Path("public")
-    transparent_logo = remove_connected_background(load_master(512))
-    transparent_logo.save(public / "logo-transparent.png", optimize=True)
-    make_square_icon(192).save(public / "icon-192.png", optimize=True)
-    make_square_icon(512).save(public / "icon-512.png", optimize=True)
-    make_maskable_icon(512).save(public / "icon-512-maskable.png", optimize=True)
-    print("Generated transparent brand mark and regular/maskable PWA icons")
+    PUBLIC.mkdir(parents=True, exist_ok=True)
+    materialize_source()
+    load_source(512).save(PUBLIC / "logo-transparent.png", optimize=True)
+    make_square_icon(192).save(PUBLIC / "icon-192.png", optimize=True)
+    make_square_icon(512).save(PUBLIC / "icon-512.png", optimize=True)
+    make_maskable_icon(512).save(PUBLIC / "icon-512-maskable.png", optimize=True)
+    print("Generated Samsont transparent logo and 192px, 512px and maskable PWA icons.")
 
 
 def generate_android_icons(target: Path) -> None:
@@ -156,7 +134,7 @@ def generate_android_icons(target: Path) -> None:
 """,
         encoding="utf-8",
     )
-    print(f"Generated Android launcher resources in {target}")
+    print(f"Generated native Samsont launcher resources in {target}")
 
 
 def main() -> None:
