@@ -93,9 +93,9 @@ jobs:
           path.write_text(source)
           PY
 
-      - name: Build debug APK for native verification only
+      - name: Build debug and unsigned release APKs for native verification
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleDebug assembleRelease
 
       - name: Test APK v3 signing-key rotation and installed-data capability
         env:
@@ -129,7 +129,7 @@ jobs:
             echo "::warning::Lineage output format did not expose installed-data capability text; the apksigner rotate command itself succeeded."
           }
 
-          "$ZIPALIGN" -f -p 4 android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Samsont-test-aligned.apk"
+          "$ZIPALIGN" -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/Samsont-test-aligned.apk"
           "$APKSIGNER" sign \
             --ks "$RUNNER_TEMP/old-test.jks" \
             --ks-key-alias old-test \
