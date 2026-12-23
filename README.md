@@ -27,7 +27,7 @@ npm run build
 npm run preview
 ```
 
-فایل اصلی نشان شفاف سامسونت به‌صورت منبع امن متنی در `.github/assets/brand-mark-256-q70.webp.b64` نگهداری می‌شود. اسکریپت ساخت آن را در هر Build به `public/brand-master.webp` رمزگشایی می‌کند و سپس نشان شفاف داخل برنامه، آیکون‌های PWA و آیکون‌های Native اندروید را از همان منبع می‌سازد. Python و `Pillow` لازم است؛ گردش‌کارهای GitHub Actions این ابزار را خودکار نصب می‌کنند. Build پس از تولید فایل‌های hashدار، JavaScript و CSS را نیز به پیش‌کش اولیهٔ Service Worker اضافه می‌کند؛ CI ابعاد و وجود آیکون‌ها، نشان شفاف، manifest و همهٔ فایل‌های لازم برای اجرای آفلاین را کنترل می‌کند.
+فایل اصلی نشان شفاف سامسونت به‌صورت منبع امن متنی در `.github/assets/brand-mark-256-q70.webp.b64` نگهداری می‌شود. اسکریپت ساخت آن را در هر Build به `public/brand-master.webp` رمزگشایی می‌کند و سپس نشان شفاف داخل برنامه، favicon و آیکون‌های PWA و آیکون‌های Native اندروید را از همان منبع می‌سازد. Python و `Pillow` لازم است؛ گردش‌کارهای GitHub Actions این ابزار را خودکار نصب می‌کنند. Build پس از تولید فایل‌های hashدار، JavaScript و CSS را نیز به پیش‌کش اولیهٔ Service Worker اضافه می‌کند؛ CI ابعاد و وجود آیکون‌ها، نشان شفاف، manifest و همهٔ فایل‌های لازم برای اجرای آفلاین را کنترل می‌کند.
 
 خروجی در `dist/` قرار می‌گیرد. برای نصب PWA باید سایت از HTTPS ارائه شود (به‌جز localhost).
 
@@ -86,6 +86,7 @@ src/
   styles.css   # طراحی واکنش‌گرا
 public/
   brand-master.webp  # منبع شفاف نشان طلایی و سبز-فیروزه‌ای (تولید خودکار)
+  favicon.png        # آیکون تب مرورگر (تولید خودکار)
   manifest.webmanifest
   sw.js
 .github/workflows/ci.yml
