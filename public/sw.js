@@ -1,6 +1,6 @@
 const BASE=new URL('./',self.location).pathname;
 const CACHE='samsont-shell-v6';
-const CORE_ASSETS=[BASE,BASE+'index.html',BASE+'manifest.webmanifest',BASE+'logo-transparent.png',BASE+'icon-192.png',BASE+'icon-512.png',BASE+'icon-512-maskable.png'];
+const CORE_ASSETS=[BASE,BASE+'index.html',BASE+'manifest.webmanifest',BASE+'logo-transparent.png',BASE+'favicon.png',BASE+'icon-192.png',BASE+'icon-512.png',BASE+'icon-512-maskable.png'];
 const BUILD_ASSETS=[];
 const ASSETS=[...CORE_ASSETS,...BUILD_ASSETS];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
