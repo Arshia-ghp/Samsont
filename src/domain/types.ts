@@ -1,7 +1,7 @@
 export type TransactionKind = 'expense' | 'income' | 'deposit' | 'transfer';
 export interface Transaction {
   id: string; kind: TransactionKind; amount: number; date: string; createdAt: string;
-  categoryId?: string; source?: string; accountId?: string; destinationAccountId?: string;
+  categoryId?: string; source?: string; counterparty?: string; accountId?: string; destinationAccountId?: string;
   note?: string; investmentId?: string;
 }
 export interface Category { id: string; name: string; icon: string; color: string; active: boolean }
