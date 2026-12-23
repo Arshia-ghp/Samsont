@@ -9,3 +9,5 @@
 .kind-switch{grid-template-columns:repeat(4,minmax(0,1fr))}.kind-switch button{font-size:11px;padding:9px 3px}
 
 .mini-action{background:#252d3d;color:#b9a9f6;border:1px solid #394157;border-radius:7px;padding:5px 8px;font-size:9px}
+
+.account-edit-row{flex-wrap:wrap;gap:8px}.account-edit-row .field{flex:1;min-width:145px;width:auto}.account-edit-row .mini-action{white-space:nowrap}.account-edit-row .edit-error{width:100%;margin-right:0}
