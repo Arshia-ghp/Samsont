@@ -55,7 +55,7 @@ function App(){
    const backup=parseBackup(JSON.parse(await file.text()));
    if(!confirm('اطلاعات فعلی این برنامه با داده‌های فایل پشتیبان جایگزین می‌شود. قبل از ادامه مطمئن شو که از اطلاعات فعلی نسخه پشتیبان داری. ادامه می‌دهی؟'))return;
    const current=await db.settings.get('main');
-   const nextSettings={...DEFAULT_SETTINGS,...current?.value,...backup.settings,minDate:MIN_DATE,currency:'IRR'};
+   const nextSettings:AppSettings={...DEFAULT_SETTINGS,...current?.value,...backup.settings,minDate:MIN_DATE,currency:'IRR'};
    await db.transaction('rw',[db.transactions,db.categories,db.assets,db.trades,db.settings],async()=>{
     await db.transactions.clear();await db.categories.clear();await db.assets.clear();await db.trades.clear();
     await db.transactions.bulkAdd(backup.transactions);await db.categories.bulkAdd(backup.categories);await db.assets.bulkAdd(backup.assets);await db.trades.bulkAdd(backup.trades);
