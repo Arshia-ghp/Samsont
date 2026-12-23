@@ -36,7 +36,9 @@ jobs:
           echo "$RUNNER_TEMP/icon-venv/bin" >> "$GITHUB_PATH"
 
       - name: Resolve lockfile from pinned package versions
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+        run: |
+          rm -f package-lock.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
       - name: Install exact dependency graph
         run: npm ci --no-audit --no-fund
