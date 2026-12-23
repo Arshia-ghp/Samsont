@@ -1,0 +1,204 @@
+import type {
+  AppSettings,
+  Category,
+  InvestmentAsset,
+  InvestmentTrade,
+  Transaction,
+} from './types';
+
+export interface ParsedBackup {
+  transactions: Transaction[];
+  categories: Category[];
+  assets: InvestmentAsset[];
+  trades: InvestmentTrade[];
+  settings: Partial<AppSettings>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function requiredString(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error(`فیلد «${label}» در پشتیبان معتبر نیست.`);
+  }
+  return value;
+}
+
+function validDate(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error(`تاریخ «${label}» در پشتیبان معتبر نیست.`);
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw new Error(`تاریخ «${label}» در پشتیبان معتبر نیست.`);
+  }
+  return value;
+}
+
+function finiteNumber(value: unknown, label: string, minimum = 0): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum) {
+    throw new Error(`مقدار «${label}» در پشتیبان معتبر نیست.`);
+  }
+  return value;
+}
+
+function assertArray(value: unknown, label: string): unknown[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`بخش «${label}» در فایل پشتیبان وجود ندارد یا معتبر نیست؛ اطلاعات فعلی تغییر نکرد.`);
+  }
+  return value;
+}
+
+function assertUniqueIds<T extends { id: string }>(items: T[], label: string): void {
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (ids.has(item.id)) {
+      throw new Error(`شناسه تکراری در بخش «${label}» پشتیبان پیدا شد.`);
+    }
+    ids.add(item.id);
+  }
+}
+
+function parseTransaction(value: unknown, index: number): Transaction {
+  if (!isRecord(value)) throw new Error(`تراکنش شماره ${index + 1} معتبر نیست.`);
+  const id = requiredString(value.id, 'شناسه تراکنش');
+  const kind = value.kind;
+  if (!['expense', 'income', 'deposit', 'transfer'].includes(String(kind))) {
+    throw new Error(`نوع تراکنش شماره ${index + 1} معتبر نیست.`);
+  }
+  const date = validDate(value.date, 'تراکنش');
+  const createdAt = typeof value.createdAt === 'string' && value.createdAt.trim()
+    ? value.createdAt
+    : `${date}T12:00:00.000Z`;
+  const amount = finiteNumber(value.amount, 'مبلغ تراکنش', Number.MIN_VALUE);
+  const optionalString = (name: string): string | undefined => {
+    const field = value[name];
+    if (field === undefined || field === null || field === '') return undefined;
+    if (typeof field !== 'string') throw new Error(`فیلد «${name}» در تراکنش معتبر نیست.`);
+    return field;
+  };
+  return {
+    id,
+    kind: kind as Transaction['kind'],
+    amount,
+    date,
+    createdAt,
+    categoryId: optionalString('categoryId'),
+    source: optionalString('source'),
+    counterparty: optionalString('counterparty'),
+    note: optionalString('note'),
+    investmentId: optionalString('investmentId'),
+  };
+}
+
+function parseCategory(value: unknown, index: number): Category {
+  if (!isRecord(value)) throw new Error(`دسته‌بندی شماره ${index + 1} معتبر نیست.`);
+  if (typeof value.active !== 'boolean') throw new Error(`وضعیت دسته‌بندی شماره ${index + 1} معتبر نیست.`);
+  return {
+    id: requiredString(value.id, 'شناسه دسته‌بندی'),
+    name: requiredString(value.name, 'نام دسته‌بندی'),
+    icon: requiredString(value.icon, 'نماد دسته‌بندی'),
+    color: requiredString(value.color, 'رنگ دسته‌بندی'),
+    active: value.active,
+  };
+}
+
+function parseAsset(value: unknown, index: number): InvestmentAsset {
+  if (!isRecord(value)) throw new Error(`دارایی شماره ${index + 1} معتبر نیست.`);
+  const kind = value.kind;
+  if (!['stock', 'gold', 'other'].includes(String(kind))) {
+    throw new Error(`نوع دارایی شماره ${index + 1} معتبر نیست.`);
+  }
+  const price = value.currentPrice === undefined || value.currentPrice === null
+    ? undefined
+    : finiteNumber(value.currentPrice, 'قیمت روز دارایی');
+  return {
+    id: requiredString(value.id, 'شناسه دارایی'),
+    name: requiredString(value.name, 'نام دارایی'),
+    kind: kind as InvestmentAsset['kind'],
+    unit: requiredString(value.unit, 'واحد دارایی'),
+    ...(price === undefined ? {} : { currentPrice: price }),
+    ...(typeof value.symbol === 'string' ? { symbol: value.symbol } : {}),
+  };
+}
+
+function parseTrade(value: unknown, index: number): InvestmentTrade {
+  if (!isRecord(value)) throw new Error(`معامله شماره ${index + 1} معتبر نیست.`);
+  const side = value.side;
+  if (side !== 'buy' && side !== 'sell') {
+    throw new Error(`نوع معامله شماره ${index + 1} معتبر نیست.`);
+  }
+  const date = validDate(value.date, 'معامله');
+  const createdAt = typeof value.createdAt === 'string' && value.createdAt.trim()
+    ? value.createdAt
+    : `${date}T12:00:00.000Z`;
+  return {
+    id: requiredString(value.id, 'شناسه معامله'),
+    assetId: requiredString(value.assetId, 'شناسه دارایی معامله'),
+    date,
+    createdAt,
+    side,
+    quantity: finiteNumber(value.quantity, 'تعداد معامله', Number.MIN_VALUE),
+    unitPrice: finiteNumber(value.unitPrice, 'قیمت واحد'),
+    fee: finiteNumber(value.fee ?? 0, 'کارمزد'),
+    tax: finiteNumber(value.tax ?? 0, 'مالیات'),
+    ...(typeof value.note === 'string' ? { note: value.note } : {}),
+  };
+}
+
+function parseSettings(value: unknown): Partial<AppSettings> {
+  if (value === undefined || value === null) return {};
+  if (!isRecord(value)) throw new Error('بخش تنظیمات فایل پشتیبان معتبر نیست.');
+  const result: Partial<AppSettings> = {};
+  if (value.messagesEnabled !== undefined) {
+    if (typeof value.messagesEnabled !== 'boolean') throw new Error('تنظیم پیام‌ها در پشتیبان معتبر نیست.');
+    result.messagesEnabled = value.messagesEnabled;
+  }
+  if (value.accountingMethod !== undefined) {
+    if (value.accountingMethod !== 'FIFO' && value.accountingMethod !== 'AVERAGE') {
+      throw new Error('روش محاسبه بهای تمام‌شده در پشتیبان معتبر نیست.');
+    }
+    result.accountingMethod = value.accountingMethod;
+  }
+  if (value.paletteId !== undefined) {
+    result.paletteId = requiredString(value.paletteId, 'پالت رنگ');
+  }
+  if (value.darkMode !== undefined) {
+    if (typeof value.darkMode !== 'boolean') throw new Error('حالت نمایش در پشتیبان معتبر نیست.');
+    result.darkMode = value.darkMode;
+  }
+  return result;
+}
+
+/**
+ * Validates and sanitizes a backup completely before the caller mutates IndexedDB.
+ * Legacy account fields are discarded, but all financial rows are preserved.
+ */
+export function parseBackup(value: unknown): ParsedBackup {
+  if (!isRecord(value) || !['samsont-finance-backup', 'riz-finance-backup'].includes(String(value.format))) {
+    throw new Error('فرمت فایل پشتیبان سامسونت معتبر نیست.');
+  }
+
+  const transactions = assertArray(value.transactions, 'تراکنش‌ها')
+    .map(parseTransaction);
+  const categories = assertArray(value.categories, 'دسته‌بندی‌ها')
+    .map(parseCategory);
+  const assets = assertArray(value.assets, 'دارایی‌ها')
+    .map(parseAsset);
+  const trades = assertArray(value.trades, 'معاملات')
+    .map(parseTrade);
+
+  assertUniqueIds(transactions, 'تراکنش‌ها');
+  assertUniqueIds(categories, 'دسته‌بندی‌ها');
+  assertUniqueIds(assets, 'دارایی‌ها');
+  assertUniqueIds(trades, 'معاملات');
+
+  return {
+    transactions,
+    categories,
+    assets,
+    trades,
+    settings: parseSettings(value.settings),
+  };
+}
