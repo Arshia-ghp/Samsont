@@ -25,3 +25,5 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
+      - name: Validate installable PWA output
+        run: python .github/scripts/validate_pwa_build.py
