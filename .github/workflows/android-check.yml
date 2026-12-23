@@ -138,8 +138,9 @@ jobs:
             --key-pass env:TEST_KEY_PASSWORD
 
           "$APKSIGNER" lineage --in "$RUNNER_TEMP/test-lineage.bin" --print-certs -v | tee "$RUNNER_TEMP/test-lineage.txt"
-          grep -Eqi 'Installed data: true|installedData: true|installed-data: true' "$RUNNER_TEMP/test-lineage.txt" || {
-            echo "::warning::Lineage output format did not expose installed-data capability text; the apksigner rotate command itself succeeded."
+          grep -Fq 'Has installed data capability: true' "$RUNNER_TEMP/test-lineage.txt" || {
+            echo "::error::The v3 lineage does not preserve installed application data"
+            exit 1
           }
 
           "$ZIPALIGN" -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/Samsont-test-aligned.apk"
