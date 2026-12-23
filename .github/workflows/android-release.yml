@@ -44,7 +44,10 @@ jobs:
           echo "$RUNNER_TEMP/icon-venv/bin" >> "$GITHUB_PATH"
 
       - name: Install web dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+
+      - name: Run test suite
+        run: npm test
 
       - name: Build offline web application
         run: npm run build
