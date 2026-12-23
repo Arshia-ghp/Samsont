@@ -14,13 +14,14 @@
 
 ```bash
 python -m pip install Pillow CairoSVG
-npm install
+npm ci
 npm run dev
 ```
 
 برای ساخت نسخه انتشار:
 
 ```bash
+npm ci
 npm run test
 npm run build
 npm run preview
