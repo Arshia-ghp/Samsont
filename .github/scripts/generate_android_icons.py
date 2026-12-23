@@ -7,7 +7,7 @@ import io
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
-ENCODED_SOURCE = ROOT / ".github/assets/brand-mark-256-q70.webp.b64"
+ENCODED_SOURCE_PARTS = ROOT / ".github/assets"
 SOURCE = ROOT / "public/brand-master.webp"
 PUBLIC = ROOT / "public"
 BACKGROUND = (18, 16, 12, 255)
@@ -16,10 +16,23 @@ DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 
 def materialize_source() -> None:
     """Decode the exact uploaded transparent artwork kept as a text-safe source."""
-    if not ENCODED_SOURCE.is_file():
-        raise SystemExit(f"Missing canonical logo source: {ENCODED_SOURCE}")
+    parts = sorted(ENCODED_SOURCE_PARTS.glob("panther-[0-9][0-9].b64"))
+    if len(parts) != 20:
+        raise SystemExit(f"Expected 20 canonical panther logo segments, found {len(parts)}")
+    expected_lengths = [1000] * 19 + [828]
+    encoded_parts = []
+    for index, part_path in enumerate(parts):
+        segment = part_path.read_text(encoding="ascii").strip()
+        if len(segment) != expected_lengths[index]:
+            raise SystemExit(
+                f"Invalid logo segment {part_path.name}: expected {expected_lengths[index]} characters, got {len(segment)}"
+            )
+        encoded_parts.append(segment)
+    encoded = "".join(encoded_parts)
+    if len(encoded) != 19828:
+        raise SystemExit(f"Canonical panther source has unexpected Base64 length: {len(encoded)}")
     try:
-        raw = base64.b64decode(ENCODED_SOURCE.read_text(encoding="ascii").strip(), validate=True)
+        raw = base64.b64decode(encoded, validate=True)
         with Image.open(io.BytesIO(raw)) as image:
             image.verify()
         with Image.open(io.BytesIO(raw)) as image:
@@ -28,11 +41,11 @@ def materialize_source() -> None:
             rgba = image.convert("RGBA")
             alpha_extrema = rgba.getchannel("A").getextrema()
             if alpha_extrema[0] != 0 or alpha_extrema[1] == 0:
-                raise ValueError("The uploaded logo must preserve transparency")
+                raise ValueError("The uploaded panther logo must preserve transparency")
         SOURCE.parent.mkdir(parents=True, exist_ok=True)
         SOURCE.write_bytes(raw)
     except Exception as error:
-        raise SystemExit(f"Could not decode the canonical Samsont logo: {error}") from error
+        raise SystemExit(f"Could not decode the canonical panther logo: {error}") from error
 
 
 def load_source(size: int = 512) -> Image.Image:
