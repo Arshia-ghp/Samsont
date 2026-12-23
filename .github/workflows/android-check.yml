@@ -40,12 +40,12 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: Set up icon generator
         run: |
@@ -102,8 +102,8 @@ jobs:
           TEST_KEY_PASSWORD: changeit
         run: |
           KEYTOOL="$JAVA_HOME/bin/keytool"
-          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
-          ZIPALIGN="$ANDROID_HOME/build-tools/34.0.0/zipalign"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
 
           "$KEYTOOL" -genkeypair -noprompt -keystore "$RUNNER_TEMP/old-test.jks" -storepass "$TEST_KEY_PASSWORD" -keypass "$TEST_KEY_PASSWORD" -alias old-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Samsont Old Test, O=Samsont, C=IR"
           "$KEYTOOL" -genkeypair -noprompt -storetype PKCS12 -keystore "$RUNNER_TEMP/new-test.p12" -storepass "$TEST_KEY_PASSWORD" -keypass "$TEST_KEY_PASSWORD" -alias new-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Samsont New Test, O=Samsont, C=IR"
@@ -156,8 +156,8 @@ jobs:
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           test -f "$APK"
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | grep -F "package: name='ir.samsont.finance'"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='ir.samsont.finance'"
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             test -s "android/app/src/main/res/mipmap-$density/ic_launcher.png"
             test -s "android/app/src/main/res/mipmap-$density/ic_launcher_round.png"
