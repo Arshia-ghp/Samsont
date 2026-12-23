@@ -9,7 +9,9 @@ on:
       - 'index.html'
       - 'package.json'
       - 'vite.config.ts'
+      - '.github/assets/**'
       - '.github/scripts/generate_android_icons.py'
+      - '.github/scripts/finalize_pwa_build.py'
       - '.github/scripts/validate_pwa_build.py'
       - '.github/workflows/deploy-web.yml'
   workflow_dispatch:
