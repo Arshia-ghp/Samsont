@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Generate Samsont's PWA and Android icons from the canonical user-selected mark."""
+"""Generate all Samsont brand assets from the original teal-and-gold finance mark."""
 from pathlib import Path
 import argparse
 import base64
+import hashlib
 import io
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
-ENCODED_SOURCE_PARTS = ROOT / ".github/assets"
+ENCODED_SOURCE = ROOT / ".github/assets/brand-mark-256-q70.webp.b64"
+EXPECTED_SOURCE_SHA256 = "5f46291274ef4d61c1d656d66f1c2fcbb213d239a74142669854a0a9d19a3227"
 SOURCE = ROOT / "public/brand-master.webp"
 PUBLIC = ROOT / "public"
 BACKGROUND = (18, 16, 12, 255)
@@ -15,24 +17,15 @@ DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 
 
 def materialize_source() -> None:
-    """Decode the exact uploaded transparent artwork kept as a text-safe source."""
-    parts = sorted(ENCODED_SOURCE_PARTS.glob("panther-[0-9][0-9].b64"))
-    if len(parts) != 20:
-        raise SystemExit(f"Expected 20 canonical panther logo segments, found {len(parts)}")
-    expected_lengths = [1000] * 19 + [828]
-    encoded_parts = []
-    for index, part_path in enumerate(parts):
-        segment = part_path.read_text(encoding="ascii").strip()
-        if len(segment) != expected_lengths[index]:
-            raise SystemExit(
-                f"Invalid logo segment {part_path.name}: expected {expected_lengths[index]} characters, got {len(segment)}"
-            )
-        encoded_parts.append(segment)
-    encoded = "".join(encoded_parts)
-    if len(encoded) != 19828:
-        raise SystemExit(f"Canonical panther source has unexpected Base64 length: {len(encoded)}")
+    """Restore the exact transparent brand mark from its checked-in text-safe source."""
+    if not ENCODED_SOURCE.is_file():
+        raise SystemExit(f"Missing canonical Samsont finance mark: {ENCODED_SOURCE}")
     try:
+        encoded = ENCODED_SOURCE.read_text(encoding="ascii").strip()
         raw = base64.b64decode(encoded, validate=True)
+        actual_hash = hashlib.sha256(raw).hexdigest()
+        if actual_hash != EXPECTED_SOURCE_SHA256:
+            raise ValueError(f"Brand source checksum mismatch: {actual_hash}")
         with Image.open(io.BytesIO(raw)) as image:
             image.verify()
         with Image.open(io.BytesIO(raw)) as image:
@@ -41,11 +34,11 @@ def materialize_source() -> None:
             rgba = image.convert("RGBA")
             alpha_extrema = rgba.getchannel("A").getextrema()
             if alpha_extrema[0] != 0 or alpha_extrema[1] == 0:
-                raise ValueError("The uploaded panther logo must preserve transparency")
+                raise ValueError("The original finance mark must preserve transparent outer pixels")
         SOURCE.parent.mkdir(parents=True, exist_ok=True)
         SOURCE.write_bytes(raw)
     except Exception as error:
-        raise SystemExit(f"Could not decode the canonical panther logo: {error}") from error
+        raise SystemExit(f"Could not restore the canonical Samsont finance mark: {error}") from error
 
 
 def load_source(size: int = 512) -> Image.Image:
@@ -58,18 +51,18 @@ def load_source(size: int = 512) -> Image.Image:
 
 
 def make_square_icon(size: int) -> Image.Image:
-    """Composite the transparent artwork over the app's matte-black launcher field."""
+    """Use the transparent symbol on the matte-black icon background."""
     canvas = Image.new("RGBA", (size, size), BACKGROUND)
     canvas.alpha_composite(load_source(size))
     return canvas
 
 
 def make_maskable_icon(size: int) -> Image.Image:
-    """Keep the full mark, including its shadow, inside the adaptive safe area."""
+    """Fit the complete mark into the central Android/PWA mask-safe area."""
     artwork = load_source(size)
     bbox = artwork.getchannel("A").getbbox()
     if bbox is None:
-        raise RuntimeError("The transparent brand mark has no visible pixels")
+        raise RuntimeError("The transparent Samsont finance mark has no visible pixels")
     artwork = artwork.crop(bbox)
     safe_size = int(size * 0.66)
     artwork.thumbnail((safe_size, safe_size), Image.Resampling.LANCZOS)
@@ -90,7 +83,7 @@ def make_adaptive_foreground(size: int) -> Image.Image:
     artwork = load_source(512)
     bbox = artwork.getchannel("A").getbbox()
     if bbox is None:
-        raise RuntimeError("The transparent adaptive icon artwork is empty")
+        raise RuntimeError("The transparent adaptive finance mark is empty")
     artwork = artwork.crop(bbox)
     maximum = int(size * 0.66)
     artwork.thumbnail((maximum, maximum), Image.Resampling.LANCZOS)
@@ -107,7 +100,7 @@ def generate_pwa_icons() -> None:
     make_square_icon(192).save(PUBLIC / "icon-192.png", optimize=True)
     make_square_icon(512).save(PUBLIC / "icon-512.png", optimize=True)
     make_maskable_icon(512).save(PUBLIC / "icon-512-maskable.png", optimize=True)
-    print("Generated Samsont transparent logo and 192px, 512px and maskable PWA icons.")
+    print("Generated the original Samsont finance mark for the app, favicon and PWA icons.")
 
 
 def generate_android_icons(target: Path) -> None:
@@ -148,7 +141,7 @@ def generate_android_icons(target: Path) -> None:
 """,
         encoding="utf-8",
     )
-    print(f"Generated native Samsont launcher resources in {target}")
+    print(f"Generated native Samsont finance launcher resources in {target}")
 
 
 def main() -> None:
