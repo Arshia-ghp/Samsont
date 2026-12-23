@@ -15,3 +15,9 @@ export function parseGroupedAmount(value: string | number): number {
   const digits = normalizeDigits(value).replace(/[^0-9]/g, '');
   return digits.length > 0 ? Number(digits) : Number.NaN;
 }
+
+/** Blank optional fee/tax fields are treated as zero rather than NaN. */
+export function parseOptionalGroupedAmount(value: string | number): number {
+  const parsed = parseGroupedAmount(value);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
