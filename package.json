@@ -17,11 +17,11 @@
     "cap:ios": "cap open ios"
   },
   "dependencies": {
-    "@capacitor/android": "^6.2.0",
-    "@capacitor/core": "^6.2.0",
-    "@capacitor/ios": "^6.2.0",
+    "@capacitor/android": "8.7.2",
+    "@capacitor/core": "8.7.2",
+    "@capacitor/ios": "8.7.2",
     "@vitejs/plugin-react": "4.3.4",
-    "vite": "6.0.5",
+    "vite": "6.4.6",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "dexie": "4.0.8",
@@ -29,11 +29,11 @@
     "jalaali-js": "1.2.8"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.2.0",
+    "@capacitor/cli": "8.7.2",
     "@types/react": "19.0.3",
     "@types/react-dom": "19.0.2",
     "typescript": "5.7.2",
-    "vitest": "2.1.8",
-    "jsdom": "25.0.1"
+    "vitest": "4.1.12",
+    "jsdom": "31.3.0"
   }
 }
