@@ -13,7 +13,7 @@
 ## راه‌اندازی
 
 ```bash
-python -m pip install Pillow CairoSVG
+python -m pip install Pillow
 npm ci
 npm run dev
 ```
@@ -27,7 +27,7 @@ npm run build
 npm run preview
 ```
 
-برای تولید آیکون‌های PNG از SVG در محیط توسعه، Python به همراه `Pillow` و `CairoSVG` لازم است؛ گردش‌کارهای GitHub Actions این ابزارها را خودکار در محیط موقت نصب می‌کنند.
+برای تولید آیکون‌ها از فایل اصلی برند `public/brand-master.webp`، Python و `Pillow` لازم است؛ گردش‌کارهای GitHub Actions این ابزار را خودکار در محیط موقت نصب می‌کنند.
 
 خروجی در `dist/` قرار می‌گیرد. برای نصب PWA باید سایت از HTTPS ارائه شود (به‌جز localhost).
 
@@ -83,6 +83,7 @@ src/
   App.tsx      # رابط کاربری
   styles.css   # طراحی واکنش‌گرا
 public/
+  brand-master.webp  # لوگوی اصلی پلنگ مشکی و طلایی
   manifest.webmanifest
   sw.js
 .github/workflows/ci.yml
