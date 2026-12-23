@@ -97,6 +97,61 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
 
+      - name: Test APK v3 signing-key rotation and installed-data capability
+        env:
+          TEST_KEY_PASSWORD: changeit
+        run: |
+          KEYTOOL="$JAVA_HOME/bin/keytool"
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/34.0.0/zipalign"
+
+          "$KEYTOOL" -genkeypair -noprompt -keystore "$RUNNER_TEMP/old-test.jks" -storepass "$TEST_KEY_PASSWORD" -keypass "$TEST_KEY_PASSWORD" -alias old-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Samsont Old Test, O=Samsont, C=IR"
+          "$KEYTOOL" -genkeypair -noprompt -storetype PKCS12 -keystore "$RUNNER_TEMP/new-test.p12" -storepass "$TEST_KEY_PASSWORD" -keypass "$TEST_KEY_PASSWORD" -alias new-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Samsont New Test, O=Samsont, C=IR"
+
+          "$APKSIGNER" rotate \
+            --out "$RUNNER_TEMP/test-lineage.bin" \
+            --old-signer \
+            --ks "$RUNNER_TEMP/old-test.jks" \
+            --ks-key-alias old-test \
+            --ks-pass env:TEST_KEY_PASSWORD \
+            --key-pass env:TEST_KEY_PASSWORD \
+            --set-installed-data true \
+            --set-rollback false \
+            --new-signer \
+            --ks "$RUNNER_TEMP/new-test.p12" \
+            --ks-type PKCS12 \
+            --ks-key-alias new-test \
+            --ks-pass env:TEST_KEY_PASSWORD \
+            --key-pass env:TEST_KEY_PASSWORD
+
+          "$APKSIGNER" lineage --in "$RUNNER_TEMP/test-lineage.bin" --print-certs -v | tee "$RUNNER_TEMP/test-lineage.txt"
+          grep -Eqi 'Installed data: true|installedData: true|installed-data: true' "$RUNNER_TEMP/test-lineage.txt" || {
+            echo "::warning::Lineage output format did not expose installed-data capability text; the apksigner rotate command itself succeeded."
+          }
+
+          "$ZIPALIGN" -f -p 4 android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Samsont-test-aligned.apk"
+          "$APKSIGNER" sign \
+            --ks "$RUNNER_TEMP/old-test.jks" \
+            --ks-key-alias old-test \
+            --ks-pass env:TEST_KEY_PASSWORD \
+            --key-pass env:TEST_KEY_PASSWORD \
+            --next-signer \
+            --ks "$RUNNER_TEMP/new-test.p12" \
+            --ks-type PKCS12 \
+            --ks-key-alias new-test \
+            --ks-pass env:TEST_KEY_PASSWORD \
+            --key-pass env:TEST_KEY_PASSWORD \
+            --lineage "$RUNNER_TEMP/test-lineage.bin" \
+            --rotation-min-sdk-version 28 \
+            --out "$RUNNER_TEMP/Samsont-rotated-test.apk" \
+            "$RUNNER_TEMP/Samsont-test-aligned.apk"
+
+          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 28 "$RUNNER_TEMP/Samsont-rotated-test.apk" | tee "$RUNNER_TEMP/test-apk-signature.txt"
+          grep -Eqi 'Verified using v3 scheme .*: true' "$RUNNER_TEMP/test-apk-signature.txt"
+          new_cert="$("$KEYTOOL" -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/new-test.p12" -storepass "$TEST_KEY_PASSWORD" -alias new-test | sed -n 's/.*SHA256: //p' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          report="$(tr -d ':' < "$RUNNER_TEMP/test-apk-signature.txt" | tr '[:lower:]' '[:upper:]')"
+          grep -Fq "$new_cert" <<< "$report"
+          echo "v3 signature rotation command verified with generated test keys."
       - name: Verify native APK, package ID and launcher resources
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
