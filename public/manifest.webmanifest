@@ -1,0 +1,19 @@
+{
+  "name": "سامسونت | دفتر مالی شخصی",
+  "short_name": "سامسونت",
+  "description": "دفتر آفلاین ثبت دریافت‌ها، پرداخت‌ها، هدایا و سرمایه‌گذاری شخصی",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#10131c",
+  "theme_color": "#10131c",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
