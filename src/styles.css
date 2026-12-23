@@ -58,6 +58,7 @@ body{background:radial-gradient(ellipse at 75% -20%,var(--primary-soft) 0,transp
 .swatches i{width:13px;height:13px;border-radius:50%;border:1px solid color-mix(in srgb,var(--text) 24%,transparent)}
 .palette-check{color:var(--primary)!important;font-size:16px;font-weight:900}
 .asset-rename{white-space:nowrap;display:flex;align-items:center;gap:4px}
+.asset-rename-editor{display:flex;align-items:center;gap:6px;flex:1 1 100%;min-width:0;margin-top:8px}.asset-rename-editor .field{width:auto;min-width:0;flex:1;padding:8px 10px}.asset-rename-editor .mini-action{flex-shrink:0}
 .form-two.single-field{grid-template-columns:minmax(0,1fr)}
 .asset-row{flex-wrap:wrap}
-@media(max-width:760px){.theme-panel{grid-column:auto}.palette-list{grid-template-columns:repeat(2,minmax(0,1fr))}.palette-option{gap:5px;padding:8px}.swatches i{width:11px;height:11px}.asset-rename{margin-right:auto}}
+@media(max-width:760px){.theme-panel{grid-column:auto}.palette-list{grid-template-columns:repeat(2,minmax(0,1fr))}.palette-option{gap:5px;padding:8px}.swatches i{width:11px;height:11px}.asset-rename{margin-right:auto}.asset-rename-editor{width:100%;margin-right:47px;flex-basis:100%}.asset-rename-editor .field{font-size:12px}}
