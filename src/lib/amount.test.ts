@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { formatGroupedAmount, parseGroupedAmount } from './amount';
+
+describe('grouped currency input', () => {
+  it('groups Latin digits in thousands', () => {
+    expect(formatGroupedAmount('2500000')).toBe('2,500,000');
+  });
+
+  it('normalizes Persian and Arabic-Indic digits', () => {
+    expect(formatGroupedAmount('۲۵۰۰۰۰۰')).toBe('2,500,000');
+    expect(formatGroupedAmount('٢٥٠٠٠٠٠')).toBe('2,500,000');
+  });
+
+  it('removes old separators before regrouping', () => {
+    expect(formatGroupedAmount('2,500,000')).toBe('2,500,000');
+    expect(formatGroupedAmount('۲۵۰٬۰۰۰')).toBe('250,000');
+  });
+
+  it('parses formatted values back to the original integer', () => {
+    expect(parseGroupedAmount('2,500,000')).toBe(2500000);
+    expect(parseGroupedAmount('۲٬۵۰۰٬۰۰۰')).toBe(2500000);
+    expect(parseGroupedAmount('٢٬٥٠٠٬٠٠٠')).toBe(2500000);
+  });
+
+  it('returns an empty string for empty input and NaN for an empty parsed amount', () => {
+    expect(formatGroupedAmount('')).toBe('');
+    expect(parseGroupedAmount('')).toBeNaN();
+    expect(parseGroupedAmount('abc')).toBeNaN();
+  });
+});
