@@ -17,6 +17,11 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/icon-venv"
           "$RUNNER_TEMP/icon-venv/bin/pip" install --quiet Pillow CairoSVG
           echo "$RUNNER_TEMP/icon-venv/bin" >> "$GITHUB_PATH"
+      - name: Validate GitHub Actions workflows
+        run: |
+          curl --fail --location --retry 3 "https://github.com/rhysd/actionlint/releases/download/v1.7.10/actionlint_1.7.10_linux_amd64.tar.gz" --output "$RUNNER_TEMP/actionlint.tar.gz"
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/actionlint" -color
       - run: npm install --no-audit --no-fund
       - run: npm test
       - run: npm run build
