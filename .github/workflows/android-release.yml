@@ -129,11 +129,14 @@ jobs:
         env:
           SAMSONT_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.SAMSONT_RELEASE_KEYSTORE_PASSWORD }}
         run: |
-          expected="$(keytool -list -v -storetype PKCS12 -keystore android/app/samsont-release.p12 -storepass "$SAMSONT_RELEASE_KEYSTORE_PASSWORD" -alias samsont-release | sed -n 's/.*SHA256: //p' | tr -d ':')"
-          actual="$(keytool -printcert -jarfile android/app/build/outputs/apk/release/app-release.apk | sed -n 's/.*SHA256: //p' | tr -d ':')"
-          echo "Expected release certificate SHA-256: $expected"
-          echo "APK release certificate SHA-256:      $actual"
-          test -n "$expected" && test "$expected" = "$actual"
+          pinned="F9D117027B7B5AB08A4242BD4D9D9DD65949360E82391B806E64C1106E03CF65"
+          keystore_cert="$(keytool -list -v -storetype PKCS12 -keystore android/app/samsont-release.p12 -storepass "$SAMSONT_RELEASE_KEYSTORE_PASSWORD" -alias samsont-release | sed -n 's/.*SHA256: //p' | tr -d ':')"
+          apk_cert="$(keytool -printcert -jarfile android/app/build/outputs/apk/release/app-release.apk | sed -n 's/.*SHA256: //p' | tr -d ':')"
+          echo "Pinned release certificate SHA-256: $pinned"
+          echo "Keystore certificate SHA-256:        $keystore_cert"
+          echo "APK certificate SHA-256:             $apk_cert"
+          test -n "$keystore_cert" && test "$keystore_cert" = "$pinned"
+          test -n "$apk_cert" && test "$apk_cert" = "$pinned"
           sha256sum android/app/build/outputs/apk/release/app-release.apk > android/app/build/outputs/apk/release/app-release.apk.sha256
 
       - name: Prepare release assets
