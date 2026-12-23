@@ -85,7 +85,7 @@ jobs:
           source = path.read_text()
           source, min_count = re.subn(
               r"minSdkVersion\s+rootProject\.ext\.minSdkVersion",
-              "minSdkVersion 28",
+              "minSdkVersion 24",
               source,
               count=1,
           )
