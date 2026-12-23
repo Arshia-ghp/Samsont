@@ -1,4 +1,4 @@
-import type { Category, Account, AppSettings } from './types';
+import type { Category, AppSettings } from './types';
 export const DEFAULT_CATEGORIES: Category[] = [
  {id:'food',name:'خوراک و نوشیدنی',icon:'🍽️',color:'#f59e0b',active:true},
  {id:'clothing',name:'پوشاک و زیبایی',icon:'🧥',color:'#ec4899',active:true},
@@ -14,5 +14,4 @@ export const DEFAULT_CATEGORIES: Category[] = [
  {id:'investment',name:'سرمایه‌گذاری',icon:'📈',color:'#4ade80',active:true},
  {id:'other',name:'سایر هزینه‌ها',icon:'📦',color:'#94a3b8',active:true}
 ];
-export const DEFAULT_ACCOUNTS: Account[] = [{id:'cash',name:'کیف پول / نقد',openingBalance:0,color:'#38bdf8'},{id:'main-card',name:'کارت اصلی',openingBalance:0,color:'#a78bfa'}];
 export const DEFAULT_SETTINGS: AppSettings = {messagesEnabled:true,accountingMethod:'FIFO',minDate:'2026-05-09',currency:'IRR',paletteId:'forest',darkMode:true};
