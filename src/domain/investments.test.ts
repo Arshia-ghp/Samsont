@@ -15,7 +15,6 @@ const t = (
   assetId: 'a',
   date: dates[id] ?? '2026-05-21',
   createdAt: `${dates[id] ?? '2026-05-21'}T00:00:00.000Z`,
-  accountId: 'main-card',
   side,
   quantity,
   unitPrice,
