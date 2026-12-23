@@ -31,14 +31,13 @@ The companion file `Samsont-Release-Password.txt` contains the keystore password
 
 A debug keystore was previously committed while the repository was public. The file has been removed from the current `main` branch, but older public commits may still contain it. Treat its certificate fingerprint `8C:2B:D0:71:8C:61:82:B7:77:9D:78:D3:7E:DD:71:EB:FE:07:D3:60:7C:69:29:C0:9B:5E:DA:10:6F:73:36:A8` as compromised. It must not be used for a public or production release.
 
-The new private release key has certificate SHA-256 `F9:D1:17:02:7B:7B:5A:B0:8A:42:42:BD:4D:9D:9D:D6:59:49:36:0E:82:39:1B:80:6E:64:C1:10:6E:03:CF:65`. The previously generated `Samsont-Release.p12` is obsolete and must not be used. APKs signed with the old debug key cannot be updated in place by an APK signed with the new release key. Before moving a phone from an old debug APK to the first private release APK:
+The new private release key has certificate SHA-256 `F9:D1:17:02:7B:7B:5A:B0:8A:42:42:BD:4D:9D:9D:D6:59:49:36:0E:82:39:1B:80:6E:64:C1:10:6E:03:CF:65`. The previously generated `Samsont-Release.p12` is obsolete and must not be used.
 
-1. Export a JSON backup from the installed app.
-2. Uninstall the old debug-signed APK.
-3. Install the first private release APK.
-4. Restore the JSON backup and verify the data.
+The Release workflow constructs an Android APK Signature Scheme v3 signing-certificate lineage from the exposed historical debug certificate to this private release certificate. It sets the old signer's `installed-data` capability to true so Android can preserve the installed app's local data during the signature transition, and sets rollback capability to false. The APK is targeted at Android 9 (API 28) or later, where the rotated signer is used. Devices below Android 9 are not supported by this migration build.
 
-After the first private release is installed, later APKs signed with this same private key can be installed as updates, provided the package ID remains `ir.samsont.finance` and the version code increases.
+Before installing the first rotated Release APK, export a JSON backup from the installed app as an additional safeguard. On a supported Android version, install the new APK over the existing app; do not uninstall the existing app first. After installation, check that the package opens and that existing transactions and investment records remain. If the device rejects the in-place update or the app data appears missing, stop and restore only from the JSON backup after diagnosing the exact cause; do not clear app storage.
+
+After the first private Release APK is installed, later APKs signed with this same private key can be installed as ordinary updates, provided the package ID remains `ir.samsont.finance` and the version code increases. Keep the historical lineage and the private keystore permanently. Do not remove the old signer from the release lineage until the installed base has migrated and the transition has been validated.
 
 ## Release procedure
 
