@@ -104,7 +104,7 @@ jobs:
           if min_count != 1 or code_count != 1 or name_count != 1:
               raise SystemExit("Could not set Android minSdk/version metadata")
           path.write_text(source)
-          print("Configured Samsont " + os.environ["VERSION_NAME"] + " (" + os.environ["VERSION_CODE"] + ") with minSdk 24")
+          print("Configured Samsont " + os.environ["VERSION_NAME"] + " (" + os.environ["VERSION_CODE"] + ") with minSdk 28")
           PY
           grep -E 'minSdkVersion|versionCode|versionName' android/app/build.gradle
 
