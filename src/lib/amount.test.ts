@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatGroupedAmount, parseGroupedAmount } from './amount';
+import { formatGroupedAmount, parseGroupedAmount, parseOptionalGroupedAmount } from './amount';
 
 describe('grouped currency input', () => {
   it('groups Latin digits in thousands', () => {
@@ -22,9 +22,15 @@ describe('grouped currency input', () => {
     expect(parseGroupedAmount('٢٬٥٠٠٬٠٠٠')).toBe(2500000);
   });
 
-  it('returns an empty string for empty input and NaN for an empty parsed amount', () => {
+  it('returns an empty string for empty input and NaN for a required empty amount', () => {
     expect(formatGroupedAmount('')).toBe('');
     expect(parseGroupedAmount('')).toBeNaN();
     expect(parseGroupedAmount('abc')).toBeNaN();
+  });
+
+  it('treats a cleared optional fee or tax input as zero', () => {
+    expect(parseOptionalGroupedAmount('')).toBe(0);
+    expect(parseOptionalGroupedAmount('۰')).toBe(0);
+    expect(parseOptionalGroupedAmount('12,500')).toBe(12500);
   });
 });
