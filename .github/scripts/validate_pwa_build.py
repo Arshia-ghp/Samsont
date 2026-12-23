@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify the generated PWA bundle is installable and its offline shell is complete."""
 import json
+import re
 from pathlib import Path
 from PIL import Image
 
@@ -84,8 +85,19 @@ def main() -> None:
     for asset in ("logo-transparent.png", "icon-192.png", "icon-512.png", "icon-512-maskable.png"):
         if asset not in worker:
             fail(f"service worker does not precache {asset}")
-    if "samsont-shell-" not in worker:
-        fail("service worker cache version is missing")
+
+    bundled_assets = set(re.findall(r'BASE\+"(assets/[^"]+)"', worker))
+    for match in ASSET_ATTRIBUTE.finditer(index_html):
+        url = match.group(1).split("?", 1)[0]
+        if url.startswith("./assets/") or url.startswith("assets/"):
+            relative = url.removeprefix("./")
+            if relative not in bundled_assets:
+                fail(f"service worker does not precache the built bundle {relative}")
+            if not (DIST / relative).is_file():
+                fail(f"built application asset is missing: {relative}")
+
+    if not re.search(r"const CACHE='samsont-shell-[0-9a-f]{12}';", worker):
+        fail("service worker cache version is missing or was not generated from the build assets")
 
     print("PWA validation passed: manifest, all icons, transparent logo, favicon and offline cache are present.")
 
