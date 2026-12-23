@@ -43,6 +43,6 @@ After the first private release is installed, later APKs signed with this same p
 ## Release procedure
 
 - Update `package.json` version before a new public version.
-- Create a Git tag that exactly matches the package version, for example `v0.1.1`.
+- Create a Git tag that exactly matches the package version, for example `v0.1.2`.
 - Push the tag. The `Samsont Android Release APK` workflow builds the signed APK, compares the APK certificate fingerprint with the keystore certificate, and attaches `Samsont.apk` plus its SHA-256 file to a GitHub Release.
 - A manual workflow dispatch creates an Actions artifact without publishing a GitHub Release.
