@@ -160,6 +160,11 @@ jobs:
             --out "$RUNNER_TEMP/Samsont-rotated-test.apk" \
             "$RUNNER_TEMP/Samsont-test-aligned.apk"
 
+          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 24 "$RUNNER_TEMP/Samsont-rotated-test.apk" | tee "$RUNNER_TEMP/test-apk-legacy-signature.txt"
+          grep -Eqi 'Verified using v2 scheme .*: true' "$RUNNER_TEMP/test-apk-legacy-signature.txt" || {
+            echo "::error::The rotated APK cannot be verified with the legacy v2 signature on Android 7/8"
+            exit 1
+          }
           "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 28 "$RUNNER_TEMP/Samsont-rotated-test.apk" | tee "$RUNNER_TEMP/test-apk-signature.txt"
           grep -Eqi 'Verified using v3 scheme .*: true' "$RUNNER_TEMP/test-apk-signature.txt"
           new_cert="$("$KEYTOOL" -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/new-test.p12" -storepass "$TEST_KEY_PASSWORD" -alias new-test | sed -n 's/.*SHA256: //p' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
