@@ -8,6 +8,7 @@
     "dev": "vite --host 0.0.0.0",
     "prebuild": "python .github/scripts/generate_android_icons.py",
     "build": "tsc -b && vite build",
+    "postbuild": "python .github/scripts/finalize_pwa_build.py",
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run",
     "test:watch": "vitest",
