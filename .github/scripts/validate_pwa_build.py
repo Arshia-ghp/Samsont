@@ -65,14 +65,15 @@ def main() -> None:
             fail(f"{name} must declare purpose={purpose}")
 
     try:
+        with Image.open(logo_path) as logo_check:
+            logo_check.verify()
         with Image.open(logo_path) as logo:
             if logo.mode != "RGBA":
                 fail("logo-transparent.png must preserve an alpha channel")
             alpha = logo.getchannel("A")
             if alpha.getbbox() is None or alpha.getextrema()[0] != 0:
                 fail("logo-transparent.png must contain visible artwork and transparent outer pixels")
-            logo.verify()
-    except OSError as error:
+    except (OSError, RuntimeError) as error:
         fail(f"transparent app logo is invalid: {error}")
 
     index_html = index_path.read_text(encoding="utf-8")
