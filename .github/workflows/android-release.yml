@@ -7,7 +7,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: samsont-android-release
@@ -121,12 +121,35 @@ jobs:
           test -n "$expected" && test "$expected" = "$actual"
           sha256sum android/app/build/outputs/apk/release/app-release.apk > android/app/build/outputs/apk/release/app-release.apk.sha256
 
-      - name: Publish signed release APK
+      - name: Prepare release assets
+        id: release-metadata
+        run: |
+          VERSION_NAME="$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            test "$TAG_VERSION" = "$VERSION_NAME" || { echo "::error::Tag $GITHUB_REF_NAME does not match package version $VERSION_NAME"; exit 1; }
+          fi
+          mkdir -p release
+          cp android/app/build/outputs/apk/release/app-release.apk release/Samsont.apk
+          sha256sum release/Samsont.apk > release/Samsont.apk.sha256
+          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Publish signed release APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: samsont-android-release
           path: |
-            android/app/build/outputs/apk/release/app-release.apk
-            android/app/build/outputs/apk/release/app-release.apk.sha256
+            release/Samsont.apk
+            release/Samsont.apk.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Samsont ${{ steps.release-metadata.outputs.version }}
+          generate_release_notes: true
+          files: |
+            release/Samsont.apk
+            release/Samsont.apk.sha256
