@@ -164,6 +164,7 @@ jobs:
       - name: Sign APK with the rotated release certificate
         env:
           SAMSONT_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.SAMSONT_RELEASE_KEYSTORE_PASSWORD }}
+          SAMSONT_RELEASE_CERT_SHA256: ${{ secrets.SAMSONT_RELEASE_CERT_SHA256 }}
         run: |
           UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
           test -f "$UNSIGNED" || { echo "::error::Expected unsigned Android release APK not found"; exit 1; }
