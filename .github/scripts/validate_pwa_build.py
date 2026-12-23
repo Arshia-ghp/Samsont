@@ -8,6 +8,7 @@ from PIL import Image
 DIST = Path("dist")
 ASSET_ATTRIBUTE = re.compile(r'''(?:src|href)=["']([^"']+)["']''')
 REQUIRED_ICONS = {
+    "favicon.png": (64, 64, "any"),
     "icon-192.png": (192, 192, "any"),
     "icon-512.png": (512, 512, "any"),
     "icon-512-maskable.png": (512, 512, "maskable"),
@@ -79,11 +80,11 @@ def main() -> None:
         fail(f"transparent app logo is invalid: {error}")
 
     index_html = index_path.read_text(encoding="utf-8")
-    if "manifest.webmanifest" not in index_html or "icon-192.png" not in index_html:
-        fail("index.html must link the PWA manifest and PNG favicon")
+    if "manifest.webmanifest" not in index_html or "favicon.png" not in index_html:
+        fail("index.html must link the PWA manifest and the new PNG favicon")
 
     worker = service_worker_path.read_text(encoding="utf-8")
-    for asset in ("logo-transparent.png", "icon-192.png", "icon-512.png", "icon-512-maskable.png"):
+    for asset in ("logo-transparent.png", "favicon.png", "icon-192.png", "icon-512.png", "icon-512-maskable.png"):
         if asset not in worker:
             fail(f"service worker does not precache {asset}")
 
@@ -100,7 +101,7 @@ def main() -> None:
     if not re.search(r"const CACHE='samsont-shell-[0-9a-f]{12}';", worker):
         fail("service worker cache version is missing or was not generated from the build assets")
 
-    print("PWA validation passed: manifest, all icons, transparent logo, favicon and offline cache are present.")
+    print("PWA validation passed: manifest, current PNG icons, transparent logo, favicon and offline cache are present.")
 
 
 if __name__ == "__main__":
