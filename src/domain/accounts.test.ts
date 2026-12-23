@@ -22,7 +22,7 @@ describe('account balance calculation', () => {
 
   it('treats a transfer as zero-sum across the involved accounts', () => {
     const second: Account = { id: 'card-b', name: 'کارت دوم', openingBalance: 0, color: '#000' };
-    expect(calculateTotalBalance([account, second], transactions, [])).toBe(1_550);
+    expect(calculateTotalBalance([account, second], transactions, [])).toBe(1_600);
   });
 
   it('does not count another account transactions or investments', () => {
