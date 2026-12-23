@@ -4,7 +4,9 @@
   "version": "0.1.1",
   "type": "module",
   "scripts": {
+    "predev": "python .github/scripts/generate_android_icons.py",
     "dev": "vite --host 0.0.0.0",
+    "prebuild": "python .github/scripts/generate_android_icons.py",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run",
