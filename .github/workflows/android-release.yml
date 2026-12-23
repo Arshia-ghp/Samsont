@@ -49,6 +49,12 @@ jobs:
       - name: Sync bundled web assets
         run: npx cap sync android
 
+      - name: Generate Android launcher icons
+        run: |
+          python3 -m venv "$RUNNER_TEMP/icon-venv"
+          "$RUNNER_TEMP/icon-venv/bin/pip" install --quiet Pillow
+          "$RUNNER_TEMP/icon-venv/bin/python" .github/scripts/generate_android_icons.py android/app/src/main/res
+
       - name: Configure private release signing
         env:
           SAMSONT_RELEASE_KEYSTORE_BASE64: ${{ secrets.SAMSONT_RELEASE_KEYSTORE_BASE64 }}
