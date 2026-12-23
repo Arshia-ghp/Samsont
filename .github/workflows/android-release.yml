@@ -116,9 +116,11 @@ jobs:
         env:
           SAMSONT_RELEASE_KEYSTORE_BASE64: ${{ secrets.SAMSONT_RELEASE_KEYSTORE_BASE64 }}
           SAMSONT_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.SAMSONT_RELEASE_KEYSTORE_PASSWORD }}
+          SAMSONT_RELEASE_CERT_SHA256: ${{ secrets.SAMSONT_RELEASE_CERT_SHA256 }}
         run: |
           test -n "$SAMSONT_RELEASE_KEYSTORE_BASE64" || { echo "::error::Missing SAMSONT_RELEASE_KEYSTORE_BASE64 repository secret"; exit 1; }
           test -n "$SAMSONT_RELEASE_KEYSTORE_PASSWORD" || { echo "::error::Missing SAMSONT_RELEASE_KEYSTORE_PASSWORD repository secret"; exit 1; }
+          test -n "$SAMSONT_RELEASE_CERT_SHA256" || { echo "::error::Missing SAMSONT_RELEASE_CERT_SHA256 repository secret"; exit 1; }
 
           LEGACY_COMMIT="c4b821e00495c2d01028d1e64252c28c9dd01d3a"
           git show "$LEGACY_COMMIT:.github/keys/debug.keystore.base64" | base64 --decode > "$RUNNER_TEMP/samsont-legacy-debug.jks"
@@ -131,12 +133,13 @@ jobs:
           release_cert="$(keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/samsont-release.p12" -storepass "$SAMSONT_RELEASE_KEYSTORE_PASSWORD" -alias samsont-release | sed -n 's/.*SHA256: //p' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
 
           expected_legacy="8C2BD0718C6182B7779D78D37EDD71EBFE07D3607C6929C09B5EDA106F7336A8"
-          expected_release="F9D117027B7B5AB08A4242BD4D9D9DD65949360E82391B806E64C1106E03CF65"
+          expected_release="$(printf '%s' "$SAMSONT_RELEASE_CERT_SHA256" | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]')"
 
           echo "Previously installed debug certificate: $legacy_cert"
-          echo "Pinned private release certificate:     $release_cert"
+          echo "Windows-generated private release certificate: $release_cert"
           test "$legacy_cert" = "$expected_legacy" || { echo "::error::Legacy key does not match the installed Samsont debug certificate"; exit 1; }
-          test "$release_cert" = "$expected_release" || { echo "::error::Private release key does not match the pinned Samsont certificate"; exit 1; }
+          [[ "$expected_release" =~ ^[0-9A-F]{64}$ ]] || { echo "::error::SAMSONT_RELEASE_CERT_SHA256 must contain exactly 64 hexadecimal characters"; exit 1; }
+          test "$release_cert" = "$expected_release" || { echo "::error::Private release key does not match the Windows-generated certificate fingerprint"; exit 1; }
 
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$APKSIGNER" rotate \
@@ -193,8 +196,9 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 28 release/Samsont.apk | tee "$RUNNER_TEMP/samsont-apk-signature-report.txt"
           grep -Eqi 'Verified using v3 scheme .*: true' "$RUNNER_TEMP/samsont-apk-signature-report.txt" || { echo "::error::APK Signature Scheme v3 verification failed"; exit 1; }
 
+          expected_release="$(printf '%s' "$SAMSONT_RELEASE_CERT_SHA256" | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]')"
           signed_report="$(tr -d ':' < "$RUNNER_TEMP/samsont-apk-signature-report.txt" | tr '[:lower:]' '[:upper:]')"
-          grep -Fq "F9D117027B7B5AB08A4242BD4D9D9DD65949360E82391B806E64C1106E03CF65" <<< "$signed_report" || { echo "::error::Rotated release certificate is absent from the APK signature"; exit 1; }
+          grep -Fq "$expected_release" <<< "$signed_report" || { echo "::error::Rotated release certificate is absent from the APK signature"; exit 1; }
 
           sha256sum release/Samsont.apk > release/Samsont.apk.sha256
           cp "$RUNNER_TEMP/samsont-lineage-report.txt" release/Samsont-signing-lineage.txt
