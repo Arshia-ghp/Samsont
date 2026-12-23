@@ -23,6 +23,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/actionlint" -color
       - run: npm ci --no-audit --no-fund
+      - name: Audit dependency vulnerabilities
+        run: npm audit --audit-level=high
       - run: npm test
       - run: npm run build
       - name: Validate installable PWA output
