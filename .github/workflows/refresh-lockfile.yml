@@ -29,6 +29,11 @@ jobs:
           node-version: 22
           package-manager-cache: false
 
+      - name: Use current npm lockfile resolver
+        run: |
+          npm install --global npm@11.21.3
+          npm --version
+
       - name: Set up icon generator
         run: |
           python3 -m venv "$RUNNER_TEMP/icon-venv"
