@@ -8,6 +8,7 @@ on:
       - 'public/**'
       - 'index.html'
       - 'package.json'
+      - 'package-lock.json'
       - 'vite.config.ts'
       - '.github/assets/**'
       - '.github/scripts/generate_android_icons.py'
