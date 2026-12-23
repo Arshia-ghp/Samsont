@@ -88,7 +88,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/icon-venv/bin/python" .github/scripts/generate_android_icons.py --android-res android/app/src/main/res
 
-      - name: Apply Android 9 minimum supported version
+      - name: Apply Capacitor minimum supported Android version
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -97,12 +97,12 @@ jobs:
           source = path.read_text()
           source, count = re.subn(
               r"minSdkVersion\s+rootProject\.ext\.minSdkVersion",
-              "minSdkVersion 28",
+              "minSdkVersion 24",
               source,
               count=1,
           )
           if count != 1:
-              raise SystemExit("Could not set minSdkVersion 28")
+              raise SystemExit("Could not set minSdkVersion 24")
           path.write_text(source)
           PY
 
