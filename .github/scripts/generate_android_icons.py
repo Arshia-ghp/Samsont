@@ -90,6 +90,7 @@ def generate_pwa_icons() -> None:
     PUBLIC.mkdir(parents=True, exist_ok=True)
     materialize_source()
     load_source(512).save(PUBLIC / "logo-transparent.png", optimize=True)
+    make_square_icon(64).save(PUBLIC / "favicon.png", optimize=True)
     make_square_icon(192).save(PUBLIC / "icon-192.png", optimize=True)
     make_square_icon(512).save(PUBLIC / "icon-512.png", optimize=True)
     make_maskable_icon(512).save(PUBLIC / "icon-512-maskable.png", optimize=True)
