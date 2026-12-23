@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 DIST = Path("dist")
+ASSET_ATTRIBUTE = re.compile(r'''(?:src|href)=["']([^"']+)["']''')
 REQUIRED_ICONS = {
     "icon-192.png": (192, 192, "any"),
     "icon-512.png": (512, 512, "any"),
@@ -57,7 +58,7 @@ def main() -> None:
                 if image.size != (width, height):
                     fail(f"{name} must be {width}x{height}, got {image.size}")
                 image.verify()
-        except OSError as error:
+        except (OSError, RuntimeError) as error:
             fail(f"{name} is not a readable image: {error}")
         if entry.get("sizes") != f"{width}x{height}" or entry.get("type") != "image/png":
             fail(f"{name} has incorrect manifest metadata")
