@@ -104,7 +104,7 @@ jobs:
           if min_count != 1 or code_count != 1 or name_count != 1:
               raise SystemExit("Could not set Android minSdk/version metadata")
           path.write_text(source)
-          print("Configured Samsont " + os.environ["VERSION_NAME"] + " (" + os.environ["VERSION_CODE"] + ") with minSdk 28")
+          print("Configured Samsont " + os.environ["VERSION_NAME"] + " (" + os.environ["VERSION_CODE"] + ") with minSdk 24")
           PY
           grep -E 'minSdkVersion|versionCode|versionName' android/app/build.gradle
 
@@ -187,6 +187,9 @@ jobs:
             "$RUNNER_TEMP/Samsont-aligned.apk"
 
           "$ZIPALIGN" -c -v 4 release/Samsont.apk
+          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 24 release/Samsont.apk | tee "$RUNNER_TEMP/samsont-apk-legacy-signature-report.txt"
+          grep -Eqi 'Verified using v2 scheme .*: true' "$RUNNER_TEMP/samsont-apk-legacy-signature-report.txt" || { echo "::error::Legacy APK Signature Scheme v2 verification failed for Android 7/8"; exit 1; }
+
           "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 28 release/Samsont.apk | tee "$RUNNER_TEMP/samsont-apk-signature-report.txt"
           grep -Eqi 'Verified using v3 scheme .*: true' "$RUNNER_TEMP/samsont-apk-signature-report.txt" || { echo "::error::APK Signature Scheme v3 verification failed"; exit 1; }
 
@@ -196,6 +199,7 @@ jobs:
           sha256sum release/Samsont.apk > release/Samsont.apk.sha256
           cp "$RUNNER_TEMP/samsont-lineage-report.txt" release/Samsont-signing-lineage.txt
           cp "$RUNNER_TEMP/samsont-apk-signature-report.txt" release/Samsont-apk-signature.txt
+          cp "$RUNNER_TEMP/samsont-apk-legacy-signature-report.txt" release/Samsont-apk-legacy-signature.txt
 
       - name: Prepare release metadata
         id: release-metadata
@@ -216,6 +220,7 @@ jobs:
             release/Samsont.apk.sha256
             release/Samsont-signing-lineage.txt
             release/Samsont-apk-signature.txt
+            release/Samsont-apk-legacy-signature.txt
           if-no-files-found: error
           retention-days: 30
 
