@@ -32,12 +32,12 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: Set up icon generator
         run: |
@@ -134,7 +134,7 @@ jobs:
           test "$legacy_cert" = "$expected_legacy" || { echo "::error::Legacy key does not match the installed Samsont debug certificate"; exit 1; }
           test "$release_cert" = "$expected_release" || { echo "::error::Private release key does not match the pinned Samsont certificate"; exit 1; }
 
-          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$APKSIGNER" rotate \
             --out "$RUNNER_TEMP/samsont-signing-lineage.bin" \
             --old-signer \
@@ -161,8 +161,8 @@ jobs:
           UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
           test -f "$UNSIGNED" || { echo "::error::Expected unsigned Android release APK not found"; exit 1; }
 
-          ZIPALIGN="$ANDROID_HOME/build-tools/34.0.0/zipalign"
-          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$ZIPALIGN" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/Samsont-aligned.apk"
 
           mkdir -p release
