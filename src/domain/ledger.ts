@@ -1,10 +1,10 @@
 import type { Transaction } from './types';
-export interface LedgerSummary { income:number; expense:number; deposits:number; transfers:number; net:number; }
+export interface LedgerSummary { income:number; expense:number; deposits:number; net:number; }
 export function summarizeTransactions(items:Transaction[],from:string,to:string):LedgerSummary {
  const rows=items.filter(x=>x.date>=from&&x.date<=to);
  const sum=(kind:Transaction['kind'])=>rows.filter(x=>x.kind===kind).reduce((a,x)=>a+x.amount,0);
- const income=sum('income'), expense=sum('expense'), deposits=sum('deposit'), transfers=sum('transfer');
- return {income,expense,deposits,transfers,net:income+deposits-expense};
+ const income=sum('income'), expense=sum('expense'), deposits=sum('deposit');
+ return {income,expense,deposits,net:income+deposits-expense};
 }
 export function categoryTotals(items:Transaction[],from:string,to:string) {
  const map=new Map<string,number>();
