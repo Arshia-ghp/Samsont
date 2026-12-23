@@ -15,4 +15,4 @@ export const DEFAULT_CATEGORIES: Category[] = [
  {id:'other',name:'سایر هزینه‌ها',icon:'📦',color:'#94a3b8',active:true}
 ];
 export const DEFAULT_ACCOUNTS: Account[] = [{id:'cash',name:'کیف پول / نقد',openingBalance:0,color:'#38bdf8'},{id:'main-card',name:'کارت اصلی',openingBalance:0,color:'#a78bfa'}];
-export const DEFAULT_SETTINGS: AppSettings = {messagesEnabled:true,accountingMethod:'FIFO',minDate:'2026-05-09',currency:'IRR'};
+export const DEFAULT_SETTINGS: AppSettings = {messagesEnabled:true,accountingMethod:'FIFO',minDate:'2026-05-09',currency:'IRR',paletteId:'forest',darkMode:true};
