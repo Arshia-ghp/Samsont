@@ -17,8 +17,10 @@ jobs:
   build-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
+      - name: Checkout full history for the legacy signing certificate
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -51,6 +53,7 @@ jobs:
 
       - name: Build offline web application
         run: npm run build
+
       - name: Validate bundled PWA output
         run: python .github/scripts/validate_pwa_build.py
 
@@ -64,92 +67,140 @@ jobs:
         run: |
           "$RUNNER_TEMP/icon-venv/bin/python" .github/scripts/generate_android_icons.py --android-res android/app/src/main/res
 
-      - name: Configure private release signing
+      - name: Set Android version and minimum OS
+        run: |
+          VERSION_CODE=$((1000 + ${{ github.run_number }}))
+          VERSION_NAME="$(node -p "require('./package.json').version")"
+          export VERSION_CODE VERSION_NAME
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          path = Path("android/app/build.gradle")
+          source = path.read_text()
+          source, min_count = re.subn(
+              r"minSdkVersion\s+rootProject\.ext\.minSdkVersion",
+              "minSdkVersion 28",
+              source,
+              count=1,
+          )
+          source, code_count = re.subn(
+              r"versionCode\s+\d+",
+              "versionCode " + os.environ["VERSION_CODE"],
+              source,
+              count=1,
+          )
+          source, name_count = re.subn(
+              r'versionName\s+"[^"]+"',
+              'versionName "' + os.environ["VERSION_NAME"] + '"',
+              source,
+              count=1,
+          )
+          if min_count != 1 or code_count != 1 or name_count != 1:
+              raise SystemExit("Could not set Android minSdk/version metadata")
+          path.write_text(source)
+          print("Configured Samsont " + os.environ["VERSION_NAME"] + " (" + os.environ["VERSION_CODE"] + ") with minSdk 28")
+          PY
+          grep -E 'minSdkVersion|versionCode|versionName' android/app/build.gradle
+
+      - name: Build unsigned Android release
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Prepare private signing lineage
         env:
           SAMSONT_RELEASE_KEYSTORE_BASE64: ${{ secrets.SAMSONT_RELEASE_KEYSTORE_BASE64 }}
           SAMSONT_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.SAMSONT_RELEASE_KEYSTORE_PASSWORD }}
         run: |
           test -n "$SAMSONT_RELEASE_KEYSTORE_BASE64" || { echo "::error::Missing SAMSONT_RELEASE_KEYSTORE_BASE64 repository secret"; exit 1; }
           test -n "$SAMSONT_RELEASE_KEYSTORE_PASSWORD" || { echo "::error::Missing SAMSONT_RELEASE_KEYSTORE_PASSWORD repository secret"; exit 1; }
+
+          LEGACY_COMMIT="c4b821e00495c2d01028d1e64252c28c9dd01d3a"
+          git show "$LEGACY_COMMIT:.github/keys/debug.keystore.base64" | base64 --decode > "$RUNNER_TEMP/samsont-legacy-debug.jks"
+          chmod 600 "$RUNNER_TEMP/samsont-legacy-debug.jks"
+
           echo "$SAMSONT_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/samsont-release.p12"
           chmod 600 "$RUNNER_TEMP/samsont-release.p12"
-          keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/samsont-release.p12" -storepass "$SAMSONT_RELEASE_KEYSTORE_PASSWORD" -alias samsont-release | grep 'SHA256:'
-          cp "$RUNNER_TEMP/samsont-release.p12" android/app/samsont-release.p12
 
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
+          legacy_cert="$(keytool -list -v -keystore "$RUNNER_TEMP/samsont-legacy-debug.jks" -storepass android -alias androiddebugkey | sed -n 's/.*SHA256: //p' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          release_cert="$(keytool -list -v -storetype PKCS12 -keystore "$RUNNER_TEMP/samsont-release.p12" -storepass "$SAMSONT_RELEASE_KEYSTORE_PASSWORD" -alias samsont-release | sed -n 's/.*SHA256: //p' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
 
-          gradle_file = Path("android/app/build.gradle")
-          source = gradle_file.read_text()
-          if "android {" not in source:
-              raise SystemExit("Generated Android Gradle file has no android block")
+          expected_legacy="8C2BD0718C6182B7779D78D37EDD71EBFE07D3607C6929C09B5EDA106F7336A8"
+          expected_release="F9D117027B7B5AB08A4242BD4D9D9DD65949360E82391B806E64C1106E03CF65"
 
-          signing = """
-              signingConfigs {
-                  release {
-                      storeFile file("samsont-release.p12")
-                      storeType "PKCS12"
-                      storePassword System.getenv("SAMSONT_RELEASE_KEYSTORE_PASSWORD")
-                      keyAlias "samsont-release"
-                      keyPassword System.getenv("SAMSONT_RELEASE_KEYSTORE_PASSWORD")
-                  }
-              }
-          """
-          if 'storeFile file("samsont-release.p12")' not in source:
-              source = source.replace("android {", "android {" + chr(10) + signing, 1)
+          echo "Previously installed debug certificate: $legacy_cert"
+          echo "Pinned private release certificate:     $release_cert"
+          test "$legacy_cert" = "$expected_legacy" || { echo "::error::Legacy key does not match the installed Samsont debug certificate"; exit 1; }
+          test "$release_cert" = "$expected_release" || { echo "::error::Private release key does not match the pinned Samsont certificate"; exit 1; }
 
-          pattern = re.compile(r"(buildTypes\s*\{\s*release\s*\{)")
-          match = pattern.search(source)
-          count = 1 if match else 0
-          if match:
-              source = pattern.sub(lambda item: item.group(1) + chr(10) + "            signingConfig signingConfigs.release", source, count=1)
-          if count != 1:
-              raise SystemExit("Could not attach the private release signing config to buildTypes.release")
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$APKSIGNER" rotate \
+            --out "$RUNNER_TEMP/samsont-signing-lineage.bin" \
+            --old-signer \
+            --ks "$RUNNER_TEMP/samsont-legacy-debug.jks" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --set-installed-data true \
+            --set-rollback false \
+            --new-signer \
+            --ks "$RUNNER_TEMP/samsont-release.p12" \
+            --ks-type PKCS12 \
+            --ks-key-alias samsont-release \
+            --ks-pass env:SAMSONT_RELEASE_KEYSTORE_PASSWORD \
+            --key-pass env:SAMSONT_RELEASE_KEYSTORE_PASSWORD
 
-          gradle_file.write_text(source)
-          print("Configured release signing from Actions secrets")
-          PY
+          "$APKSIGNER" lineage --in "$RUNNER_TEMP/samsont-signing-lineage.bin" --print-certs -v | tee "$RUNNER_TEMP/samsont-lineage-report.txt"
+          test -s "$RUNNER_TEMP/samsont-signing-lineage.bin"
 
-      - name: Set incremental Android version
-        run: |
-          VERSION_CODE=$((1000 + ${{ github.run_number }}))
-          VERSION_NAME="$(node -p "require('./package.json').version")"
-          sed -i -E "s/versionCode [0-9]+/versionCode ${VERSION_CODE}/" android/app/build.gradle
-          sed -i -E "s/versionName \"[^\"]+\"/versionName \"${VERSION_NAME}\"/" android/app/build.gradle
-          echo "Building Samsont ${VERSION_NAME} (${VERSION_CODE})"
-
-      - name: Build signed release APK
-        working-directory: android
-        env:
-          SAMSONT_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.SAMSONT_RELEASE_KEYSTORE_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
-
-      - name: Verify APK certificate
+      - name: Sign APK with the rotated release certificate
         env:
           SAMSONT_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.SAMSONT_RELEASE_KEYSTORE_PASSWORD }}
         run: |
-          pinned="F9D117027B7B5AB08A4242BD4D9D9DD65949360E82391B806E64C1106E03CF65"
-          keystore_cert="$(keytool -list -v -storetype PKCS12 -keystore android/app/samsont-release.p12 -storepass "$SAMSONT_RELEASE_KEYSTORE_PASSWORD" -alias samsont-release | sed -n 's/.*SHA256: //p' | tr -d ':')"
-          apk_cert="$(keytool -printcert -jarfile android/app/build/outputs/apk/release/app-release.apk | sed -n 's/.*SHA256: //p' | tr -d ':')"
-          echo "Pinned release certificate SHA-256: $pinned"
-          echo "Keystore certificate SHA-256:        $keystore_cert"
-          echo "APK certificate SHA-256:             $apk_cert"
-          test -n "$keystore_cert" && test "$keystore_cert" = "$pinned"
-          test -n "$apk_cert" && test "$apk_cert" = "$pinned"
-          sha256sum android/app/build/outputs/apk/release/app-release.apk > android/app/build/outputs/apk/release/app-release.apk.sha256
+          UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -f "$UNSIGNED" || { echo "::error::Expected unsigned Android release APK not found"; exit 1; }
 
-      - name: Prepare release assets
+          ZIPALIGN="$ANDROID_HOME/build-tools/34.0.0/zipalign"
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$ZIPALIGN" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/Samsont-aligned.apk"
+
+          mkdir -p release
+          "$APKSIGNER" sign \
+            --ks "$RUNNER_TEMP/samsont-legacy-debug.jks" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --next-signer \
+            --ks "$RUNNER_TEMP/samsont-release.p12" \
+            --ks-type PKCS12 \
+            --ks-key-alias samsont-release \
+            --ks-pass env:SAMSONT_RELEASE_KEYSTORE_PASSWORD \
+            --key-pass env:SAMSONT_RELEASE_KEYSTORE_PASSWORD \
+            --lineage "$RUNNER_TEMP/samsont-signing-lineage.bin" \
+            --rotation-min-sdk-version 28 \
+            --out release/Samsont.apk \
+            "$RUNNER_TEMP/Samsont-aligned.apk"
+
+          "$ZIPALIGN" -c -v 4 release/Samsont.apk
+          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 28 --max-sdk-version 35 release/Samsont.apk | tee "$RUNNER_TEMP/samsont-apk-signature-report.txt"
+          grep -Eqi 'Verified using v3 scheme .*: true' "$RUNNER_TEMP/samsont-apk-signature-report.txt" || { echo "::error::APK Signature Scheme v3 verification failed"; exit 1; }
+
+          signed_report="$(tr -d ':' < "$RUNNER_TEMP/samsont-apk-signature-report.txt" | tr '[:lower:]' '[:upper:]')"
+          grep -Fq "F9D117027B7B5AB08A4242BD4D9D9DD65949360E82391B806E64C1106E03CF65" <<< "$signed_report" || { echo "::error::Rotated release certificate is absent from the APK signature"; exit 1; }
+
+          sha256sum release/Samsont.apk > release/Samsont.apk.sha256
+          cp "$RUNNER_TEMP/samsont-lineage-report.txt" release/Samsont-signing-lineage.txt
+          cp "$RUNNER_TEMP/samsont-apk-signature-report.txt" release/Samsont-apk-signature.txt
+
+      - name: Prepare release metadata
         id: release-metadata
         run: |
           VERSION_NAME="$(node -p "require('./package.json').version")"
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            TAG_VERSION="$(printf '%s' "$GITHUB_REF_NAME" | cut -c2-)"
             test "$TAG_VERSION" = "$VERSION_NAME" || { echo "::error::Tag $GITHUB_REF_NAME does not match package version $VERSION_NAME"; exit 1; }
           fi
-          mkdir -p release
-          cp android/app/build/outputs/apk/release/app-release.apk release/Samsont.apk
-          sha256sum release/Samsont.apk > release/Samsont.apk.sha256
           echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Publish signed release APK artifact
@@ -159,6 +210,8 @@ jobs:
           path: |
             release/Samsont.apk
             release/Samsont.apk.sha256
+            release/Samsont-signing-lineage.txt
+            release/Samsont-apk-signature.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -171,3 +224,5 @@ jobs:
           files: |
             release/Samsont.apk
             release/Samsont.apk.sha256
+            release/Samsont-signing-lineage.txt
+            release/Samsont-apk-signature.txt
