@@ -10,6 +10,7 @@ on:
       - 'package.json'
       - 'vite.config.ts'
       - '.github/scripts/generate_android_icons.py'
+      - '.github/scripts/validate_pwa_build.py'
       - '.github/workflows/deploy-web.yml'
   workflow_dispatch:
 
@@ -48,6 +49,8 @@ jobs:
         run: npm test -- --run
       - name: Build web app
         run: npm run build
+      - name: Validate installable PWA output
+        run: python .github/scripts/validate_pwa_build.py
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
