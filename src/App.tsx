@@ -18,7 +18,7 @@ function range(period:Period,base=todayIso()){return getPersianRange(period,base
 type Palette = {id:string;name:string;dark:string[];light:string[];samples:string[]};
 const PALETTES:Palette[] = [
  {id:'forest',name:'سرمه‌ای و برنز',dark:['#141D2B','#202D40','#2D3C52','#8EA6C9','#D6B77D','#F2F4F8','#C2CBD9'],light:['#F1F3F6','#FAFBFC','#E4EAF1','#4B607D','#AD8551','#243144','#68778A'],samples:['#141D2B','#8EA6C9','#D6B77D','#E4EAF1']},
- {id:'gold',name:'طلایی اشرافی',dark:['#11100D','#1C1A15','#29251D','#D7B56D','#F0D28A','#F7F1E5','#B7AA8F'],light:['#F6F1E5','#FFFCF5','#E9DFC8','#9B762F','#C49A43','#2E281D','#766A52'],samples:['#11100D','#D7B56D','#F0D28A','#E9DFC8']},
+ {id:'gold',name:'طلایی اشرافی',dark:['#11100D','#1C1A15','#29251D','#D7B56D','#1B958F','#F7F1E5','#B7AA8F'],light:['#F6F1E5','#FFFCF5','#E9DFC8','#9B762F','#167C77','#2E281D','#766A52'],samples:['#11100D','#D7B56D','#167C77','#E9DFC8']},
  {id:'mono',name:'مشکی مات و سفید',dark:['#111111','#1B1B1B','#262626','#E8E8E8','#FFFFFF','#F5F5F5','#A9A9A9'],light:['#F7F7F7','#FFFFFF','#ECECEC','#2C2C2C','#111111','#1C1C1C','#707070'],samples:['#111111','#262626','#E8E8E8','#FFFFFF']}
 ]
 function luminance(hex:string){const n=Number.parseInt(hex.replace('#',''),16);const channels=[(n>>16)&255,(n>>8)&255,n&255].map(v=>v/255).map(v=>v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4));return 0.2126*channels[0]+0.7152*channels[1]+0.0722*channels[2];}
