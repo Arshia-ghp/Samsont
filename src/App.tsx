@@ -7,6 +7,7 @@ import { calculatePosition, unrealizedPnl } from './domain/investments';
 import { MIN_DATE, todayIso, toJalaliLabel, toIsoFromJalali, getPersianRange } from './lib/date';
 import { randomMessage } from './lib/messages';
 import { DEFAULT_SETTINGS } from './domain/defaults';
+import { parseBackup } from './domain/backup';
 
 const money=(n:number)=>new Intl.NumberFormat('fa-IR',{maximumFractionDigits:0}).format(Math.round(n))+' تومان';
 const id=()=>crypto.randomUUID();
@@ -48,7 +49,28 @@ function App(){
  async function toggleCategory(c:Category){await db.categories.update(c.id,{active:!c.active});setCategories(await db.categories.toArray());setToast(c.active?'دسته‌بندی غیرفعال شد':'دسته‌بندی فعال شد');}
  async function updateMarketPrice(a:InvestmentAsset){const p=Number(marketPrice);if(!(p>0))return;await db.assets.update(a.id,{currentPrice:p});setAssets(await db.assets.toArray());setMarketPrice('');setToast('قیمت روز ذخیره شد');}
  async function exportBackup(){const data={format:'samsont-finance-backup',schemaVersion:2,exportedAt:new Date().toISOString(),transactions,categories,assets,trades,settings:{messagesEnabled,accountingMethod,paletteId,darkMode}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});download(blob,`samsont-backup-${todayIso()}.json`);}
- async function importBackup(e:ChangeEvent<HTMLInputElement>){const f=e.target.files?.[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!['samsont-finance-backup','riz-finance-backup'].includes(d.format))throw new Error('فرمت فایل پشتیبان سامسونت معتبر نیست');const restoredTransactions=(d.transactions||[]).map((item:any)=>{const {accountId,destinationAccountId,...clean}=item;return clean;});const restoredTrades=(d.trades||[]).map((item:any)=>{const {accountId,...clean}=item;return clean;});await db.transaction('rw',[db.transactions,db.categories,db.assets,db.trades],async()=>{await db.transactions.clear();await db.categories.clear();await db.assets.clear();await db.trades.clear();await db.transactions.bulkAdd(restoredTransactions);await db.categories.bulkAdd(d.categories||[]);await db.assets.bulkAdd(d.assets||[]);await db.trades.bulkAdd(restoredTrades);});const current=await db.settings.get('main');const nextSettings={...DEFAULT_SETTINGS,...current?.value,...(d.settings||{}),minDate:MIN_DATE,currency:'IRR'};await db.settings.put({id:'main',value:nextSettings});await refresh();setMessagesEnabled(nextSettings.messagesEnabled);setAccountingMethod(nextSettings.accountingMethod==='AVERAGE'?'AVERAGE':'FIFO');setPaletteId(PALETTES.some(p=>p.id===nextSettings.paletteId)?nextSettings.paletteId:'forest');setDarkMode(nextSettings.darkMode??true);setToast('بازیابی اطلاعات انجام شد');}catch(err){setToast(err instanceof Error?err.message:'فایل پشتیبان نامعتبر است');}e.target.value='';}
+ async function importBackup(e:ChangeEvent<HTMLInputElement>){
+  const input=e.target,file=input.files?.[0];if(!file)return;
+  try{
+   const backup=parseBackup(JSON.parse(await file.text()));
+   if(!confirm('اطلاعات فعلی این برنامه با داده‌های فایل پشتیبان جایگزین می‌شود. قبل از ادامه مطمئن شو که از اطلاعات فعلی نسخه پشتیبان داری. ادامه می‌دهی؟'))return;
+   const current=await db.settings.get('main');
+   const nextSettings={...DEFAULT_SETTINGS,...current?.value,...backup.settings,minDate:MIN_DATE,currency:'IRR'};
+   await db.transaction('rw',[db.transactions,db.categories,db.assets,db.trades,db.settings],async()=>{
+    await db.transactions.clear();await db.categories.clear();await db.assets.clear();await db.trades.clear();
+    await db.transactions.bulkAdd(backup.transactions);await db.categories.bulkAdd(backup.categories);await db.assets.bulkAdd(backup.assets);await db.trades.bulkAdd(backup.trades);
+    await db.settings.put({id:'main',value:nextSettings});
+   });
+   await refresh();
+   setMessagesEnabled(nextSettings.messagesEnabled);
+   setAccountingMethod(nextSettings.accountingMethod==='AVERAGE'?'AVERAGE':'FIFO');
+   setPaletteId(PALETTES.some(p=>p.id===nextSettings.paletteId)?nextSettings.paletteId:'forest');
+   setDarkMode(nextSettings.darkMode??true);
+   setToast('بازیابی اطلاعات انجام شد');
+  }catch(err){
+   setToast(err instanceof Error?err.message:'فایل پشتیبان نامعتبر است؛ اطلاعات فعلی حفظ شد');
+  }finally{input.value='';}
+ }
  function exportCsv(){const rows=[['date','kind','amount','category','source','note'],...transactions.map(t=>[t.date,t.kind,t.amount,categories.find(c=>c.id===t.categoryId)?.name||'',t.source||'',t.note||''])];const csv='\uFEFF'+rows.map(r=>r.map(x=>`"${String(x).replaceAll('"','""')}"`).join(',')).join('\n');download(new Blob([csv],{type:'text/csv;charset=utf-8'}),`samsont-transactions-${todayIso()}.csv`);}
  if(!ready)return <div className="loading"><div className="brand-mark"><img src="./icon.svg" alt=""/></div><h2>سامسونت</h2><p>در حال آماده‌سازی فضای مالی تو…</p></div>;
  const visibleTransactions=transactions.filter(t=>t.kind!=='transfer'&&`${t.source||''} ${t.counterparty||''} ${t.note||''} ${categories.find(c=>c.id===t.categoryId)?.name||''}`.toLowerCase().includes(search.toLowerCase()));
