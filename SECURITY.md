@@ -1,47 +1,69 @@
-# Release signing and key custody
+# کلید امضای انتشار اندروید سامسونت
 
-## Permanent Android release key
+## اصل مهم
 
-The Android release workflow uses one permanent PKCS#12 keystore. Never commit this file, its Base64 representation, or its password to the repository.
+کلید Release سامسونت باید روی ویندوز خودت ساخته و نزد خودت نگهداری شود. فایل `.p12`، رمز، Base64 یا فایل‌های پشتیبان آن را به GitHub Repository، فایل سورس، پیام‌رسان یا این گفت‌وگو ارسال نکن. فقط در GitHub Actions Secrets ذخیره می‌شوند.
 
-- Keystore file: `Samsont-Release-Private.p12`
-- Type: PKCS#12
-- Alias: `samsont-release`
-- Certificate SHA-256: `F9:D1:17:02:7B:7B:5A:B0:8A:42:42:BD:4D:9D:9D:D6:59:49:36:0E:82:39:1B:80:6E:64:C1:10:6E:03:CF:65`
-- Validity: 23 December 2026 through 17 December 2051
+## ساخت کلید در Windows
 
-Add these two repository secrets under **Settings → Secrets and variables → Actions**:
+۱. از شاخهٔ اصلی مخزن، اسکریپت `tools/New-SamsontReleaseKey.ps1` را دریافت کن.
 
-1. `SAMSONT_RELEASE_KEYSTORE_BASE64`: Base64-encoded bytes of `Samsont-Release-Private.p12`.
-2. `SAMSONT_RELEASE_KEYSTORE_PASSWORD`: the keystore password supplied with the keystore file.
-
-On Windows PowerShell, copy the Base64 value from the downloaded `Samsont-Release-Private.p12` without writing it into the repository:
+۲. PowerShell را باز کن و در پوشه‌ای که اسکریپت را ذخیره کرده‌ای اجرا کن:
 
 ```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\Downloads\Samsont-Release-Private.p12")) | Set-Clipboard
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\New-SamsontReleaseKey.ps1
 ```
 
-Paste the clipboard value directly into the first GitHub Secret. Open the downloaded `Samsont-Release-Password.txt` locally and paste its contents into the second Secret. The alias is configured in the workflow; the key password is the same as the store password.
+اسکریپت به JDK 17 یا جدیدتر نیاز دارد. به‌صورت خودکار `keytool` را از `JAVA_HOME` یا PATH پیدا می‌کند. خروجی پیش‌فرض در این مسیر ساخته می‌شود:
 
-Keep at least two offline backups of the `.p12` file. Keep the password in a separate password manager or other secure location. Losing this key prevents future in-place Android updates signed with it.
+`Documents\Samsont-Release-Key`
 
-The companion file `Samsont-Release-Password.txt` contains the keystore password. Keep it separate from the keystore itself. A SHA-256 checksum file is provided for integrity checks; the keystore file hash is `8ee7835882d69f2cf4f20d22c95d266074ec09e349a731a4341987f5334d8279`.
+فایل‌های خروجی:
 
-## Previously exposed debug key
+- `Samsont-Release-Private.p12`: کلید خصوصی انتشار؛ محرمانه و بسیار مهم.
+- `Samsont-Release-Password.txt`: رمز تصادفی ۲۵۶ بیتی؛ محرمانه.
+- `Samsont-Release-Certificate-SHA256.txt`: اثرانگشت گواهی عمومی؛ برای تنظیم Secret سوم.
+- `Samsont-Release-Keystore-SHA256.txt`: هش فایل کلید برای کنترل سلامت نسخه‌های پشتیبان.
+- `Samsont-Release-Certificate.pem`: گواهی عمومی؛ کلید خصوصی نیست.
 
-A debug keystore was previously committed while the repository was public. The file has been removed from the current `main` branch, but older public commits may still contain it. Treat its certificate fingerprint `8C:2B:D0:71:8C:61:82:B7:77:9D:78:D3:7E:DD:71:EB:FE:07:D3:60:7C:69:29:C0:9B:5E:DA:10:6F:73:36:A8` as compromised. It must not be used for a public or production release.
+اسکریپت فایل `.p12` را دوباره با `keytool` باز می‌کند، گواهی را بررسی می‌کند و مقدار Base64 فایل کلید را در Clipboard ویندوز می‌گذارد.
 
-The new private release key has certificate SHA-256 `F9:D1:17:02:7B:7B:5A:B0:8A:42:42:BD:4D:9D:9D:D6:59:49:36:0E:82:39:1B:80:6E:64:C1:10:6E:03:CF:65`. The previously generated `Samsont-Release.p12` is obsolete and must not be used.
+## تنظیم GitHub Secrets
 
-The Release workflow constructs an Android APK Signature Scheme v3 signing-certificate lineage from the exposed historical debug certificate to this private release certificate. It sets the old signer's `installed-data` capability to true so Android can preserve the installed app's local data during the signature transition, and sets rollback capability to false. The public Release APK sets `minSdkVersion 28` (Android 9). Android 7 and 8 are intentionally unsupported: the old debug key is publicly exposed and must not remain a trusted signing identity on any supported device. The v3 rotated signer and its installed-data capability are used on all supported Android versions.
+در مخزن GitHub به مسیر **Settings → Secrets and variables → Actions → New repository secret** برو و این سه Secret را بساز:
 
-Before installing the first rotated Release APK, export a JSON backup from the installed app as an additional safeguard. On a supported Android version, install the new APK over the existing app; do not uninstall the existing app first. After installation, check that the package opens and that existing transactions and investment records remain. If the device rejects the in-place update or the app data appears missing, stop and restore only from the JSON backup after diagnosing the exact cause; do not clear app storage.
+| نام Secret | مقدار |
+|---|---|
+| `SAMSONT_RELEASE_KEYSTORE_BASE64` | مقدار Base64 که اسکریپت در Clipboard گذاشته است. |
+| `SAMSONT_RELEASE_KEYSTORE_PASSWORD` | محتوای فایل `Samsont-Release-Password.txt`؛ بدون فاصلهٔ اضافه. |
+| `SAMSONT_RELEASE_CERT_SHA256` | محتوای فایل `Samsont-Release-Certificate-SHA256.txt`؛ ۶۴ رقم هگزادسیمال، بدون دونقطه. |
 
-After the first private Release APK is installed, later APKs signed with this same private key can be installed as ordinary updates, provided the package ID remains `ir.samsont.finance` and the version code increases. Keep the historical lineage and the private keystore permanently. Do not remove the old signer from the release lineage until the installed base has migrated and the transition has been validated.
+فایل کلید، رمز یا Base64 را به‌عنوان فایل عادی در مخزن قرار نده. Workflow اثرانگشت گواهی داخل Keystore را با Secret سوم مقایسه می‌کند و سپس اثرانگشت APK نهایی را نیز کنترل می‌کند. اگر هر سه مقدار متعلق به یک کلید نباشند، انتشار متوقف می‌شود.
 
-## Release procedure
+## پشتیبان‌گیری و نگهداری
 
-- Update `package.json` version before a new public version.
-- Create a Git tag that exactly matches the package version, for example `v0.1.2`.
-- Push the tag. The `Samsont Android Release APK` workflow builds the signed APK, compares the APK certificate fingerprint with the keystore certificate, and attaches `Samsont.apk` plus its SHA-256 file to a GitHub Release.
-- A manual workflow dispatch creates an Actions artifact without publishing a GitHub Release.
+- حداقل سه نسخه از `Samsont-Release-Private.p12` در سه محل مستقل نگهداری کن؛ برای نمونه کامپیوتر، حافظهٔ USB و هارد اکسترنال.
+- رمز را جدا از فایل کلید، در Password Manager نگهداری کن و از خود Password Manager نیز روش بازیابی امن داشته باش.
+- هش فایل را با `Samsont-Release-Keystore-SHA256.txt` تطبیق بده تا خرابی یا تغییر فایل پشتیبان مشخص شود.
+- فایل اصلی را حذف، جایگزین یا بازتولید نکن. هر نسخهٔ بعدی اپ باید با همین کلید امضا شود؛ تولید کلید تازه در آینده، به‌روزرسانی مستقیم نصب‌های قبلی را مختل می‌کند.
+- فایل گواهی عمومی را می‌توان برای مستندسازی نگه داشت؛ این فایل جایگزین Keystore نیست.
+
+## انتقال از امضای Debug فعلی به Release خصوصی
+
+یک کلید Debug قبلی در زمانی که مخزن عمومی بوده، در تاریخچهٔ Git قابل مشاهده بوده است. فایل آن از شاخهٔ فعلی حذف شده، اما باید آن را افشاشده و غیرقابل‌اعتماد فرض کرد. اثرانگشت کلید Debug مورد استفاده در مسیر انتقال:
+
+`8C:2B:D0:71:8C:61:82:B7:77:9D:78:D3:7E:DD:71:EB:FE:07:D3:60:7C:69:29:C0:9B:5E:DA:10:6F:73:36:A8`
+
+Workflow انتشار، زنجیرهٔ امضای APK Signature Scheme v3 را از همین گواهی Debug به کلید Release ساخته‌شده روی ویندوز ایجاد می‌کند. برای امضاکنندهٔ قبلی قابلیت `installed-data=true` تنظیم می‌شود تا Android در صورت پذیرش زنجیره، داده‌های محلی اپ را هنگام به‌روزرسانی حفظ کند. حداقل نسخهٔ اندروید برای این مسیر Android 9 (API 28) است؛ Android 7 و 8 پشتیبانی نمی‌شوند.
+
+پیش از اولین به‌روزرسانی واقعی، از داخل برنامه پشتیبان JSON بگیر. اگر APK فعلی روی گوشی با همان گواهی Debug بالا امضا شده باشد و دستگاه Android 9 یا جدیدتر باشد، مسیر انتشار برای نصب روی نسخهٔ فعلی طراحی شده است؛ برنامه را پیشاپیش حذف نکن. اگر اندروید به‌روزرسانی را رد کرد یا اطلاعات نمایش داده نشد، داده‌های برنامه را پاک نکن و ابتدا خطا را بررسی کن.
+
+تست خودکار GitHub ساخت زنجیرهٔ امضا، قابلیت حفظ دادهٔ نصب‌شده و اعتبارسنجی امضای v3 را با کلیدهای آزمایشی بررسی می‌کند. این تست، جایگزین کنترل نسخهٔ واقعی نصب‌شده روی گوشی نیست.
+
+## انتشار نسخه‌های بعدی
+
+- نسخهٔ برنامه را در `package.json` و `package-lock.json` یکسان افزایش بده.
+- برچسب Git متناظر با نسخه بساز؛ برای نمونه `v0.1.2`.
+- تگ را Push کن. Workflow `Samsont Android Release APK`، APK را با کلید خصوصی ثابت امضا می‌کند، امضای v3 و فایل SHA-256 را کنترل می‌کند و Artifact انتشار را می‌سازد.
+- بعد از نصب موفق اولین APK با زنجیرهٔ انتقال، نسخه‌های بعدی باید با همان کلید خصوصی Release امضا شوند.
