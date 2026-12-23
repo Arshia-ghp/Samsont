@@ -12,6 +12,7 @@ coverage
 .github/keys/*.base64
 android/
 ios/
+public/favicon.png
 public/icon-192.png
 public/icon-512.png
 public/logo-transparent.png
