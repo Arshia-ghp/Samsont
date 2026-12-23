@@ -51,6 +51,8 @@ jobs:
 
       - name: Build offline web application
         run: npm run build
+      - name: Validate bundled PWA output
+        run: python .github/scripts/validate_pwa_build.py
 
       - name: Generate Android project
         run: npx cap add android
