@@ -37,6 +37,12 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
+      - name: Set up icon generator
+        run: |
+          python3 -m venv "$RUNNER_TEMP/icon-venv"
+          "$RUNNER_TEMP/icon-venv/bin/pip" install --quiet Pillow CairoSVG
+          "$RUNNER_TEMP/icon-venv/bin/python" .github/scripts/generate_android_icons.py
+
       - name: Install web dependencies
         run: npm install --no-audit --no-fund
 
@@ -50,10 +56,7 @@ jobs:
         run: npx cap sync android
 
       - name: Generate Android launcher icons
-        run: |
-          python3 -m venv "$RUNNER_TEMP/icon-venv"
-          "$RUNNER_TEMP/icon-venv/bin/pip" install --quiet Pillow
-          "$RUNNER_TEMP/icon-venv/bin/python" .github/scripts/generate_android_icons.py android/app/src/main/res
+        run: "$RUNNER_TEMP/icon-venv/bin/python" .github/scripts/generate_android_icons.py --android-res android/app/src/main/res
 
       - name: Configure private release signing
         env:
