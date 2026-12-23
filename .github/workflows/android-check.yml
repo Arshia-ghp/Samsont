@@ -47,6 +47,15 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
+      - name: Verify native toolchain versions
+        run: |
+          node --version
+          npm --version
+          java -version
+          test "$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p')" -ge 21
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+
       - name: Set up icon generator
         run: |
           python3 -m venv "$RUNNER_TEMP/icon-venv"
