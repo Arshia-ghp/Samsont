@@ -10,3 +10,7 @@ coverage
 *.p12
 *.pfx
 .github/keys/*.base64
+android/
+ios/
+public/icon-192.png
+public/icon-512.png
