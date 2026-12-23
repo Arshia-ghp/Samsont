@@ -84,7 +84,7 @@ jobs:
           if 'storeFile file("samsont-release.p12")' not in source:
               source = source.replace("android {", "android {" + chr(10) + signing, 1)
 
-          pattern = re.compile(r"(buildTypes\\s*\\{\\s*release\\s*\\{)")
+          pattern = re.compile(r"(buildTypes\s*\{\s*release\s*\{)")
           match = pattern.search(source)
           count = 1 if match else 0
           if match:
