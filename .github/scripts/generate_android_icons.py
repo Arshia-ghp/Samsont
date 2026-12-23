@@ -73,6 +73,20 @@ def make_square_icon(size: int) -> Image.Image:
     return canvas
 
 
+def make_maskable_icon(size: int) -> Image.Image:
+    """Place the mark inside the central adaptive-icon safe area."""
+    artwork = remove_connected_background(load_master(size))
+    bbox = artwork.getchannel("A").getbbox()
+    if bbox is None:
+        raise RuntimeError("The maskable panther artwork is empty")
+    artwork = artwork.crop(bbox)
+    safe_size = int(size * 0.66)
+    artwork.thumbnail((safe_size, safe_size), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (size, size), BACKGROUND)
+    canvas.alpha_composite(artwork, ((size - artwork.width) // 2, (size - artwork.height) // 2))
+    return canvas
+
+
 def make_round_icon(image: Image.Image, size: int) -> Image.Image:
     icon = image.resize((size, size), Image.Resampling.LANCZOS).convert("RGBA")
     mask = Image.new("L", (size, size), 0)
@@ -100,7 +114,8 @@ def generate_pwa_icons() -> None:
     transparent_logo.save(public / "logo-transparent.png", optimize=True)
     make_square_icon(192).save(public / "icon-192.png", optimize=True)
     make_square_icon(512).save(public / "icon-512.png", optimize=True)
-    print("Generated transparent brand mark and 192px/512px PWA icons")
+    make_maskable_icon(512).save(public / "icon-512-maskable.png", optimize=True)
+    print("Generated transparent brand mark and regular/maskable PWA icons")
 
 
 def generate_android_icons(target: Path) -> None:
