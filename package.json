@@ -27,8 +27,8 @@
     "dexie": "4.0.8",
     "lucide-react": "0.468.0",
     "jalaali-js": "1.2.8",
-    "@capacitor/filesystem": "8.1.7",
-    "@capacitor/share": "8.0.3"
+    "@capacitor/filesystem": "8.1.2",
+    "@capacitor/share": "8.0.1"
   },
   "devDependencies": {
     "@capacitor/cli": "8.7.2",
