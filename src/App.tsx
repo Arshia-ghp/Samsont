@@ -144,7 +144,7 @@ function App(){
    await db.bankEvents.update(event.id,{status:'imported',transactionId:row.id});
    const linkedRows=await db.bankStatementRows.where('matchedNotificationId').equals(event.id).toArray();
    for(const statementRow of linkedRows){
-    if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{status:'matched',reviewRequired:false,transactionId:row.id});
+    if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{status:'matched',reviewRequired:false,transactionId:row.id,possibleTransactionIds:[]});
    }
   });
   if(alreadyHandled){setToast('این اعلان قبلاً بررسی شده است.');return;}
@@ -409,7 +409,7 @@ function App(){
  async function ignoreStatementRow(row:BluStatementRow){
   await db.transaction('rw',[db.bankEvents,db.bankStatementRows],async()=>{
    const current=await db.bankStatementRows.get(row.id);
-   if(current&&current.status==='needs_review')await db.bankStatementRows.update(row.id,{status:'ignored',reviewRequired:false});
+   if(current&&current.status==='needs_review')await db.bankStatementRows.update(row.id,{status:'ignored',reviewRequired:false,possibleTransactionIds:[]});
    if(row.matchedNotificationId){
     const event=await db.bankEvents.get(row.matchedNotificationId);
     if(event&&event.status!=='imported')await db.bankEvents.update(event.id,{status:'ignored'});
@@ -426,7 +426,7 @@ function App(){
     await db.bankEvents.update(event.id,{status:'ignored'});
     const linkedRows=await db.bankStatementRows.where('matchedNotificationId').equals(event.id).toArray();
     for(const statementRow of linkedRows){
-     if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{status:'ignored',reviewRequired:false});
+     if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{status:'ignored',reviewRequired:false,possibleTransactionIds:[]});
     }
    }
   });
