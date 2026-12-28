@@ -21,6 +21,33 @@ function Get-KeyToolPath {
     throw "Java keytool was not found. Install JDK 17 or newer, then open a new PowerShell window."
 }
 
+function Invoke-KeyTool {
+    param(
+        [Parameter(Mandatory = $true)][string]$Executable,
+        [Parameter(Mandatory = $true)][string[]]$Arguments
+    )
+
+    # keytool writes normal progress messages to stderr. On Windows PowerShell,
+    # ErrorActionPreference=Stop can turn those messages into terminating errors.
+    # Temporarily continue while capturing both streams, then trust the process exit code.
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $output = & $Executable @Arguments 2>&1
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousPreference
+    }
+
+    if ($exitCode -ne 0) {
+        $details = ($output | ForEach-Object { $_.ToString() }) -join " "
+        throw "keytool failed with exit code $exitCode. $details"
+    }
+
+    return $output
+}
+
 $keytool = Get-KeyToolPath
 $null = New-Item -ItemType Directory -Force -Path $OutputDirectory
 
@@ -63,7 +90,7 @@ $generateArgs = @(
     "-validity", "9125",
     "-dname", "CN=Samsont, O=Samsont, C=IR"
 )
-$generateOutput = & $keytool @generateArgs 2>&1
+$generateOutput = Invoke-KeyTool -Executable $keytool -Arguments $generateArgs
 if ($LASTEXITCODE -ne 0) {
     throw "keytool could not create the keystore: $($generateOutput -join ' ')"
 }
@@ -75,7 +102,7 @@ $listArgs = @(
     "-storepass", $password,
     "-alias", "samsont-release"
 )
-$listOutput = & $keytool @listArgs 2>&1
+$listOutput = Invoke-KeyTool -Executable $keytool -Arguments $listArgs
 if ($LASTEXITCODE -ne 0) {
     throw "The generated keystore could not be reopened and verified: $($listOutput -join ' ')"
 }
@@ -98,7 +125,7 @@ $exportArgs = @(
     "-alias", "samsont-release",
     "-file", $certificatePath
 )
-$exportOutput = & $keytool @exportArgs 2>&1
+$exportOutput = Invoke-KeyTool -Executable $keytool -Arguments $exportArgs
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $certificatePath)) {
     throw "Could not export the public signing certificate: $($exportOutput -join ' ')"
 }
