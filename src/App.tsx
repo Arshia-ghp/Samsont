@@ -136,17 +136,29 @@ function App(){
    note:kind==='expense'?baseNote+' · دسته‌بندی نیازمند تکمیل':kind==='transfer'?baseNote+' · مقصد انتقال را مشخص کن':baseNote,
   };
   if(event.date<MIN_DATE){setToast('تاریخ اعلان قبل از محدودهٔ قابل ثبت دفتر مالی است.');return;}
-  let alreadyHandled=false;
+  let alreadyHandled=false,needsStatementReview=false;
   await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
    const current=await db.bankEvents.get(event.id);
    if(!current||current.status==='imported'||current.status==='ignored'){alreadyHandled=true;return;}
+   const linkedRows=await db.bankStatementRows.where('matchedNotificationId').equals(event.id).toArray();
+   if(linkedRows.some(statementRow=>
+     statementRow.status==='needs_review'&&(statementRow.possibleTransactionIds?.length??0)>0
+   )){
+    needsStatementReview=true;
+    return;
+   }
    await db.transactions.add(row);
    await db.bankEvents.update(event.id,{status:'imported',transactionId:row.id});
-   const linkedRows=await db.bankStatementRows.where('matchedNotificationId').equals(event.id).toArray();
    for(const statementRow of linkedRows){
-    if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{status:'matched',reviewRequired:false,transactionId:row.id,possibleTransactionIds:[]});
+    if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{
+     status:'matched',reviewRequired:false,transactionId:row.id,possibleTransactionIds:[],
+    });
    }
   });
+  if(needsStatementReview){
+   setToast('برای جلوگیری از ثبت تکراری، ابتدا ردیف متناظر را در بخش تطبیق گزارش بلو بررسی کن.');
+   return;
+  }
   if(alreadyHandled){setToast('این اعلان قبلاً بررسی شده است.');return;}
   await refresh();
   setToast(kind==='income'?'دریافت به‌عنوان درآمد ثبت شد.':kind==='deposit'?'واریزی غیرِدرآمدی ثبت شد.':kind==='transfer'?'انتقال ثبت شد.':'برداشت به‌عنوان هزینه ثبت شد؛ دسته‌بندی آن را تکمیل کن.');
