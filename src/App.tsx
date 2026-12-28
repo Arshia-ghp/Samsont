@@ -105,11 +105,15 @@ function App(){
   };
   if(event.date<MIN_DATE){setToast('تاریخ اعلان قبل از محدودهٔ قابل ثبت دفتر مالی است.');return;}
   let alreadyHandled=false;
-  await db.transaction('rw',[db.transactions,db.bankEvents],async()=>{
+  await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
    const current=await db.bankEvents.get(event.id);
    if(!current||current.status==='imported'||current.status==='ignored'){alreadyHandled=true;return;}
    await db.transactions.add(row);
    await db.bankEvents.update(event.id,{status:'imported',transactionId:row.id});
+   const linkedRows=await db.bankStatementRows.where('matchedNotificationId').equals(event.id).toArray();
+   for(const statementRow of linkedRows){
+    if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{status:'matched',reviewRequired:false,transactionId:row.id});
+   }
   });
   if(alreadyHandled){setToast('این اعلان قبلاً بررسی شده است.');return;}
   await refresh();
@@ -281,21 +285,34 @@ function App(){
  async function recordStatementRow(row:BluStatementRow,kind:TransactionKind){
   if(row.amount<=0||row.date<MIN_DATE){setToast('این ردیف در محدودهٔ قابل ثبت دفتر مالی نیست.');return;}
   const transaction=makeStatementTransaction(row,kind,row.suggestedCategoryId);
-  let unavailable=false;
+  let unavailable=false,ignoredEvent=false,alreadyLinked=false;
   await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
    const current=await db.bankStatementRows.get(row.id);
    if(!current||current.status!=='needs_review'){unavailable=true;return;}
+   const linkedEvent=row.matchedNotificationId?await db.bankEvents.get(row.matchedNotificationId):undefined;
+   if(linkedEvent?.status==='ignored'){
+    await db.bankStatementRows.update(row.id,{status:'ignored',reviewRequired:false});
+    ignoredEvent=true;
+    return;
+   }
+   if(linkedEvent?.transactionId){
+    const linkedTransaction=await db.transactions.get(linkedEvent.transactionId);
+    if(linkedTransaction){
+     await db.bankStatementRows.update(row.id,{status:'matched',reviewRequired:false,transactionId:linkedTransaction.id});
+     alreadyLinked=true;
+     return;
+    }
+   }
    await db.transactions.add(transaction);
    await db.bankStatementRows.update(row.id,{
-    status:'imported',reviewRequired:false,transactionId:transaction.id,
+    status:linkedEvent?'matched':'imported',reviewRequired:false,transactionId:transaction.id,
     suggestedKind:kind,
    });
-   if(row.matchedNotificationId){
-    const event=await db.bankEvents.get(row.matchedNotificationId);
-    if(event&&event.status!=='ignored')await db.bankEvents.update(event.id,{status:'imported',transactionId:transaction.id});
-   }
+   if(linkedEvent)await db.bankEvents.update(linkedEvent.id,{status:'imported',transactionId:transaction.id});
   });
   if(unavailable){setToast('این ردیف قبلاً تعیین تکلیف شده است.');return;}
+  if(ignoredEvent){await refresh();setToast('اعلان متناظر قبلاً نادیده گرفته شده و ردیف دوباره ثبت نشد.');return;}
+  if(alreadyLinked){await refresh();setToast('اعلان متناظر قبلاً در دفتر مالی ثبت شده بود؛ ردیف گزارش به همان تراکنش متصل شد.');return;}
   await refresh();
   setToast('ردیف گزارش بلو به دفتر مالی اضافه شد.');
  }
@@ -314,9 +331,15 @@ function App(){
  }
 
  async function ignoreBankEvent(event:BluBankEvent){
-  await db.transaction('rw',db.bankEvents,async()=>{
+  await db.transaction('rw',[db.bankEvents,db.bankStatementRows],async()=>{
    const current=await db.bankEvents.get(event.id);
-   if(current&&current.status!=='imported')await db.bankEvents.update(event.id,{status:'ignored'});
+   if(current&&current.status!=='imported'){
+    await db.bankEvents.update(event.id,{status:'ignored'});
+    const linkedRows=await db.bankStatementRows.where('matchedNotificationId').equals(event.id).toArray();
+    for(const statementRow of linkedRows){
+     if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{status:'ignored',reviewRequired:false});
+    }
+   }
   });
   await refresh();
   setToast('اعلان برای ثبت در دفتر مالی نادیده گرفته شد.');
