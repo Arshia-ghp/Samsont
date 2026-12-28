@@ -1,6 +1,6 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { toIsoFromJalali } from '../lib/date';
-import type { BluBankEvent, BluStatementRow, TransactionKind } from './types';
+import type { BluBankEvent, BluStatementRow, Transaction, TransactionKind } from './types';
 
 const MAX_FILE_BYTES = 12 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES = 400;
@@ -461,6 +461,30 @@ export function classifyBluStatementRow(row: BluStatementRow): {
   }
 
   return { reviewRequired: true };
+}
+
+
+export function findBluStatementManualCandidates(
+  rows: BluStatementRow[],
+  transactions: Transaction[],
+): Map<string, string[]> {
+  const candidates = new Map<string, string[]>();
+  for (const row of rows) {
+    const suggestion = classifyBluStatementRow(row);
+    if (!suggestion.kind) continue;
+    const compatibleKinds: TransactionKind[] = suggestion.kind === 'deposit'
+      ? ['deposit', 'income', 'transfer']
+      : [suggestion.kind];
+    const matches = transactions
+      .filter(transaction =>
+        transaction.date === row.date &&
+        transaction.amount === row.amount &&
+        compatibleKinds.includes(transaction.kind),
+      )
+      .map(transaction => transaction.id);
+    if (matches.length) candidates.set(row.id, matches);
+  }
+  return candidates;
 }
 
 export function matchBluStatementNotifications(
