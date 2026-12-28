@@ -8,6 +8,12 @@ describe('smart transaction entry', () => {
     });
   });
 
+  it('keeps the sale source when the user omits the word from', () => {
+    expect(parseSmartEntry('درآمد ۲۹۰ هزار تومان فروش اپ')).toEqual({
+      kind: 'income', amount: 290_000, source: 'فروش اپ', sourceInferred: true
+    });
+  });
+
   it('reuses the last income source when the user omits it', () => {
     expect(parseSmartEntry('290 هزار تومن درآمد', ['فروش اپ'], 'فروش اپ')).toEqual({
       kind: 'income', amount: 290_000, source: 'فروش اپ', sourceInferred: true
