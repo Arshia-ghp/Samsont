@@ -62,3 +62,24 @@ body{background:radial-gradient(ellipse at 75% -20%,var(--primary-soft) 0,transp
 .form-two.single-field{grid-template-columns:minmax(0,1fr)}
 .asset-row{flex-wrap:wrap}
 @media(max-width:760px){.theme-panel{grid-column:auto}.palette-list{grid-template-columns:repeat(2,minmax(0,1fr))}.palette-option{gap:5px;padding:8px}.swatches i{width:11px;height:11px}.asset-rename{margin-right:auto}.asset-rename-editor{width:100%;margin-right:47px;flex-basis:100%}.asset-rename-editor .field{font-size:12px}}
+
+/* Smart entry, reusable income sources and dedicated income analytics */
+.smart-entry{padding:13px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;margin-bottom:16px}
+.smart-entry .field-label{margin-top:0}
+.smart-entry-row{display:flex;gap:8px;align-items:center}
+.smart-entry-row .field{flex:1;min-width:0}
+.smart-entry-row .secondary-btn{white-space:nowrap;min-height:42px}
+.amount-wrap input{direction:ltr!important;text-align:left!important;unicode-bidi:plaintext}
+.source-quick-picks{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px}
+.source-quick-picks .hint{margin:0 0 0 4px}
+.source-chip{border:1px solid var(--line);border-radius:20px;padding:5px 10px;background:var(--panel2);color:var(--muted);font-size:10px}
+.source-chip.selected{border-color:var(--gold);background:var(--primary-soft);color:var(--text)}
+.income-report-panel{margin-bottom:18px}
+.income-summary-line{display:flex;gap:18px;flex-wrap:wrap;padding:4px 0 16px;color:var(--muted);font-size:11px}
+.income-summary-line b{color:var(--text)}
+.income-source-list{display:flex;flex-direction:column;gap:16px}
+.income-source-item .bar-track{height:8px}
+.income-source-item .bar-fill{min-width:3px}
+.income-source-meta{margin-top:5px;color:var(--muted);font-size:10px}
+.income-source-item .bar-meta small{color:var(--muted);font-size:10px}
+@media(max-width:760px){.smart-entry-row{align-items:stretch}.smart-entry-row .secondary-btn{padding:9px 11px}.income-summary-line{display:grid;grid-template-columns:1fr;gap:7px}}
