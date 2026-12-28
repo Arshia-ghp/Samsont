@@ -177,10 +177,10 @@ function App(){
    const previousRows=await db.bankStatementRows.bulkGet(report.rows.map(row=>row.id));
    const existingIds=new Set(previousRows.filter((row):row is BluStatementRow=>Boolean(row)).map(row=>row.id));
    const events=await db.bankEvents.toArray();
-   const eventById=new Map(events.map(event=>[event.id,event]));
-   const transactionsById=new Map((await db.transactions.toArray()).map(row=>[row.id,row]));
+   const eventById=new Map<string,BluBankEvent>(events.map(event=>[event.id,event] as [string,BluBankEvent]));
+   const transactionsById=new Map<string,Transaction>((await db.transactions.toArray()).map(row=>[row.id,row] as [string,Transaction]));
    const matchResult=matchBluStatementNotifications(report.rows.filter(row=>!existingIds.has(row.id)),events);
-   const matchByRow=new Map(matchResult.matches.map(match=>[match.rowId,match.eventId]));
+   const matchByRow=new Map<string,string>(matchResult.matches.map(match=>[match.rowId,match.eventId] as [string,string]));
    const importedAt=new Date().toISOString();
    const newStatementRows:BluStatementRow[]=[];
    const newTransactions:Transaction[]=[];
