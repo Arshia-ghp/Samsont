@@ -99,24 +99,33 @@ public class BluNotificationListenerService extends NotificationListenerService 
 
     private static String collectBluText(Bundle extras) {
         StringBuilder text = new StringBuilder();
-        append(text, extras.getCharSequence(Notification.EXTRA_TITLE));
-        append(text, extras.getCharSequence(Notification.EXTRA_TEXT));
-        append(text, extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
-        append(text, extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
-        append(text, extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
+        java.util.LinkedHashSet<String> uniqueLines = new java.util.LinkedHashSet<>();
+        append(uniqueLines, extras.getCharSequence(Notification.EXTRA_TITLE));
+
+        // Prefer expanded text lines, then BIG_TEXT, then the collapsed preview.
+        // Mixing collapsed and expanded variants can duplicate an amount and corrupt
+        // the second monetary match (the account balance).
         CharSequence[] lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
-        if (lines != null) {
-            for (CharSequence line : lines) append(text, line);
+        if (lines != null && lines.length > 0) {
+            for (CharSequence line : lines) append(uniqueLines, line);
+        } else {
+            CharSequence expanded = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
+            append(uniqueLines, expanded != null ? expanded : extras.getCharSequence(Notification.EXTRA_TEXT));
+        }
+        append(uniqueLines, extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
+        append(uniqueLines, extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
+
+        for (String line : uniqueLines) {
+            if (text.length() > 0) text.append('\n');
+            text.append(line);
         }
         return text.toString();
     }
 
-    private static void append(StringBuilder target, CharSequence value) {
+    private static void append(java.util.Set<String> target, CharSequence value) {
         if (value == null) return;
         String item = value.toString().trim();
-        if (item.isEmpty()) return;
-        if (target.length() > 0) target.append('\n');
-        target.append(item);
+        if (!item.isEmpty()) target.add(item);
     }
 
     private static String normalizeDigits(String input) {
