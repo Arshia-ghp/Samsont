@@ -310,22 +310,32 @@ function App(){
   await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
    const current=await db.bankStatementRows.get(row.id);
    if(!current||current.status!=='needs_review'){unavailable=true;return;}
+   const linkedEvent=row.matchedNotificationId?await db.bankEvents.get(row.matchedNotificationId):undefined;
+   if(linkedEvent?.status==='ignored'){
+    await db.bankStatementRows.update(row.id,{status:'ignored',reviewRequired:false,possibleTransactionIds:[]});
+    ignoredEvent=true;
+    return;
+   }
+   if(linkedEvent?.transactionId){
+    const linkedTransaction=await db.transactions.get(linkedEvent.transactionId);
+    if(linkedTransaction){
+     await db.bankStatementRows.update(row.id,{status:'matched',reviewRequired:false,transactionId:linkedTransaction.id,possibleTransactionIds:[]});
+     ignoredEvent=false;
+     return;
+    }
+   }
    const existing=await db.transactions.get(transactionId);
    if(!existing){unavailable=true;return;}
    const marker='جزئیات گزارش بلو: '+(row.transactionType||'نامشخص')+(row.documentNumber?' · سند '+row.documentNumber:'');
    const note=existing.note||'';
    if(!note.includes(marker))await db.transactions.update(existing.id,{note:note?note+' · '+marker:marker});
    await db.bankStatementRows.update(row.id,{
-    status:'matched',reviewRequired:false,transactionId:existing.id,possibleTransactionIds:[],
+    status:linkedEvent?'matched':'matched',reviewRequired:false,transactionId:existing.id,possibleTransactionIds:[],
    });
-   if(row.matchedNotificationId){
-    const event=await db.bankEvents.get(row.matchedNotificationId);
-    if(event?.status==='ignored'){ignoredEvent=true;return;}
-    if(event)await db.bankEvents.update(event.id,{status:'imported',transactionId:existing.id});
-   }
+   if(linkedEvent)await db.bankEvents.update(linkedEvent.id,{status:'imported',transactionId:existing.id});
   });
   if(unavailable){setToast('این ثبت قبلی دیگر در دفتر مالی موجود نیست یا ردیف قبلاً تعیین تکلیف شده است.');return;}
-  if(ignoredEvent){setToast('اعلان متناظر قبلاً نادیده گرفته شده است؛ ردیف بدون اتصال باقی ماند.');return;}
+  if(ignoredEvent){await refresh();setToast('اعلان متناظر قبلاً نادیده گرفته شده و ردیف به همان وضعیت منتقل شد.');return;}
   await refresh();
   setToast('ردیف گزارش به تراکنش دستی موجود متصل شد و ثبت تکراری ساخته نشد.');
  }
