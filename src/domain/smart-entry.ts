@@ -58,7 +58,7 @@ export function parseSmartEntry(text: string, knownSources: string[] = [], lastU
     } else {
       const remainder = normalized
         .replace(amountMatch[0], ' ')
-        .replace(/تومان|تومن|درآمد|دریافتی|واریزی|غیر\s*درآمدی|از|بابت|مال|فروشِ?|دریافت|حقوق|دستمزد|سود/g, ' ')
+        .replace(/تومان|تومن|درآمد|دریافتی|واریزی|غیر\s*درآمدی|از|بابت|مال|دریافت|حقوق|دستمزد|سود/g, ' ')
         .replace(/[.!،؛]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
