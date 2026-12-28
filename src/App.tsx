@@ -14,13 +14,25 @@ import { DEFAULT_SETTINGS } from './domain/defaults';
 import { parseBackup } from './domain/backup';
 import { formatGroupedAmount, parseGroupedAmount, parseOptionalGroupedAmount } from './lib/amount';
 import { toBluBankEvent } from './domain/blu-bank-events';
-import type { BluBankEvent } from './domain/types';
+import { parseBluStatementBytes, classifyBluStatementRow, findBluStatementManualCandidates, matchBluStatementNotifications, type ParsedBluStatement } from './domain/blu-statement';
+import type { BluBankEvent, BluStatementRow } from './domain/types';
 import BluNotifications from './plugins/blu-notifications';
 
 const money=(n:number)=>new Intl.NumberFormat('en-US',{maximumFractionDigits:0}).format(Math.round(n))+' ریال';
 const id=()=>crypto.randomUUID();
 type Tab='home'|'history'|'invest'|'bank'|'settings';
 type Period='day'|'week'|'month'|'year';
+type StatementPreview = {
+  report: ParsedBluStatement;
+  duplicateCount: number;
+  existingCount: number;
+  matchedCount: number;
+  ambiguousCount: number;
+  newCount: number;
+  outOfRangeCount: number;
+  missingNotificationCount: number;
+  manualCandidateCount: number;
+};
 function range(period:Period,base=todayIso()){return getPersianRange(period,base);}
 type Palette = {id:string;name:string;dark:string[];light:string[];samples:string[]};
 const PALETTES:Palette[] = [
@@ -32,11 +44,12 @@ function luminance(hex:string){const n=Number.parseInt(hex.replace('#',''),16);c
 function readableText(hex:string){const l=luminance(hex),dark='#17231D';const darkContrast=(l+0.05)/(luminance(dark)+0.05),lightContrast=1.05/(l+0.05);return darkContrast>=lightContrast?dark:'#FFFFFF';}
 function hexWithAlpha(hex:string,alpha:number){const n=Number.parseInt(hex.replace('#',''),16);return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+alpha+')';}
 function App(){
- const [ready,setReady]=useState(false),[tab,setTab]=useState<Tab>('home'),[transactions,setTransactions]=useState<Transaction[]>([]),[categories,setCategories]=useState<Category[]>([]),[assets,setAssets]=useState<InvestmentAsset[]>([]),[trades,setTrades]=useState<InvestmentTrade[]>([]),[bankEvents,setBankEvents]=useState<BluBankEvent[]>([]),[bluAccess,setBluAccess]=useState<boolean|null>(null);
+ const [ready,setReady]=useState(false),[tab,setTab]=useState<Tab>('home'),[transactions,setTransactions]=useState<Transaction[]>([]),[categories,setCategories]=useState<Category[]>([]),[assets,setAssets]=useState<InvestmentAsset[]>([]),[trades,setTrades]=useState<InvestmentTrade[]>([]),[bankEvents,setBankEvents]=useState<BluBankEvent[]>([]),[bankStatementRows,setBankStatementRows]=useState<BluStatementRow[]>([]),[bluAccess,setBluAccess]=useState<boolean|null>(null);
  const [period,setPeriod]=useState<Period>('month'),[toast,setToast]=useState(''),[search,setSearch]=useState(''),[kind,setKind]=useState<TransactionKind>('expense'),[amount,setAmount]=useState(''),[date,setDate]=useState(todayIso()),[dateText,setDateText]=useState(toJalaliLabel(todayIso())),[categoryId,setCategoryId]=useState('food'),[source,setSource]=useState(''),[counterparty,setCounterparty]=useState(''),[note,setNote]=useState(''),[newCategoryName,setNewCategoryName]=useState(''),[messagesEnabled,setMessagesEnabled]=useState(true),[accountingMethod,setAccountingMethod]=useState<'FIFO'|'AVERAGE'>('FIFO'),[paletteId,setPaletteId]=useState('forest'),[darkMode,setDarkMode]=useState(true),[editing,setEditing]=useState<string|null>(null),[smartText,setSmartText]=useState('');
  const [assetName,setAssetName]=useState(''),[assetKind,setAssetKind]=useState<'stock'|'gold'|'other'>('stock'),[assetUnit,setAssetUnit]=useState('واحد'),[assetId,setAssetId]=useState(''),[renamingAsset,setRenamingAsset]=useState<string|null>(null),[assetNameDraft,setAssetNameDraft]=useState(''),[tradeSide,setTradeSide]=useState<'buy'|'sell'>('buy'),[tradeQty,setTradeQty]=useState(''),[tradePrice,setTradePrice]=useState(''),[tradeFee,setTradeFee]=useState('0'),[tradeTax,setTradeTax]=useState('0'),[tradeDateText,setTradeDateText]=useState(toJalaliLabel(todayIso())),[marketPrice,setMarketPrice]=useState('');
+ const [statementPreview,setStatementPreview]=useState<StatementPreview|null>(null),[statementBusy,setStatementBusy]=useState(false);
  const bluSyncLock=useRef(false);
- useEffect(()=>{(async()=>{await initializeDatabase();const [t,c,as,tr,s,be]=await Promise.all([db.transactions.orderBy('date').reverse().toArray(),db.categories.toArray(),db.assets.toArray(),db.trades.toArray(),db.settings.get('main'),db.bankEvents.orderBy('receivedAt').reverse().toArray()]);setTransactions(t);setSource([...t].filter(row=>row.kind==='income'&&row.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.source||'');setCategories(c);setAssets(as);setTrades(tr);setBankEvents(be);setMessagesEnabled(s?.value.messagesEnabled??true);setAccountingMethod(s?.value.accountingMethod==='AVERAGE'?'AVERAGE':'FIFO');const savedPalette=s?.value.paletteId;setPaletteId(savedPalette&&PALETTES.some(p=>p.id===savedPalette)?savedPalette:'forest');setDarkMode(s?.value.darkMode??true);await syncBluNotifications(false);setReady(true);})();},[]);
+ useEffect(()=>{(async()=>{await initializeDatabase();const [t,c,as,tr,s,be,bsr]=await Promise.all([db.transactions.orderBy('date').reverse().toArray(),db.categories.toArray(),db.assets.toArray(),db.trades.toArray(),db.settings.get('main'),db.bankEvents.orderBy('receivedAt').reverse().toArray(),db.bankStatementRows.orderBy('date').reverse().toArray()]);setTransactions(t);setSource([...t].filter(row=>row.kind==='income'&&row.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.source||'');setCategories(c);setAssets(as);setTrades(tr);setBankEvents(be);setBankStatementRows(bsr);setMessagesEnabled(s?.value.messagesEnabled??true);setAccountingMethod(s?.value.accountingMethod==='AVERAGE'?'AVERAGE':'FIFO');const savedPalette=s?.value.paletteId;setPaletteId(savedPalette&&PALETTES.some(p=>p.id===savedPalette)?savedPalette:'forest');setDarkMode(s?.value.darkMode??true);await syncBluNotifications(false);setReady(true);})();},[]);
  useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),5200);return()=>clearTimeout(t);},[toast]);
  useEffect(()=>{
   if(!ready||!Capacitor.isNativePlatform())return;
@@ -49,7 +62,7 @@ function App(){
  },[ready]);
  useEffect(()=>{const palette=PALETTES.find(p=>p.id===paletteId)||PALETTES[0];const colors=darkMode?palette.dark:palette.light;const root=document.documentElement;const bg=colors[0],surface=colors[1],card=colors[2],primary=colors[3],accent=colors[4],textColor=colors[5],muted=colors[6];root.style.colorScheme=darkMode?'dark':'light';root.dataset.theme=darkMode?'dark':'light';root.style.setProperty('--bg',bg);root.style.setProperty('--surface',surface);root.style.setProperty('--card',card);root.style.setProperty('--panel',surface);root.style.setProperty('--panel2',card);root.style.setProperty('--primary',primary);root.style.setProperty('--accent',primary);root.style.setProperty('--gold',accent);root.style.setProperty('--text',textColor);root.style.setProperty('--muted',muted);root.style.setProperty('--on-primary',readableText(primary));root.style.setProperty('--primary-soft',hexWithAlpha(primary,.16));root.style.setProperty('--accent-soft',hexWithAlpha(accent,.18));root.style.setProperty('--line',hexWithAlpha(muted,.27));root.style.setProperty('--green',darkMode?'#4adea0':'#287A56');root.style.setProperty('--red',darkMode?'#fb7185':'#B6445A');},[paletteId,darkMode]);
  const [from,to]=range(period);const summary=useMemo(()=>summarizeTransactions(transactions,from,to),[transactions,from,to]);const cats=useMemo(()=>categoryTotals(transactions,from,to),[transactions,from,to]);const incomeStats=useMemo(()=>incomeSourceStats(transactions,from,to),[transactions,from,to]);const incomeSources=useMemo(()=>{const seen=new Set<string>();return [...transactions].filter(t=>t.kind==='income'&&t.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(t=>t.source!.trim()).filter(s=>{const key=s.toLocaleLowerCase('fa-IR');if(seen.has(key))return false;seen.add(key);return true;});},[transactions]);
-  async function refresh(){const [t,c,as,tr,be]=await Promise.all([db.transactions.orderBy('date').reverse().toArray(),db.categories.toArray(),db.assets.toArray(),db.trades.toArray(),db.bankEvents.orderBy('receivedAt').reverse().toArray()]);setTransactions(t);setCategories(c);setAssets(as);setTrades(tr);setBankEvents(be);}
+  async function refresh(){const [t,c,as,tr,be,bsr]=await Promise.all([db.transactions.orderBy('date').reverse().toArray(),db.categories.toArray(),db.assets.toArray(),db.trades.toArray(),db.bankEvents.orderBy('receivedAt').reverse().toArray(),db.bankStatementRows.orderBy('date').reverse().toArray()]);setTransactions(t);setCategories(c);setAssets(as);setTrades(tr);setBankEvents(be);setBankStatementRows(bsr);}
 
  async function syncBluNotifications(showMessage=false){
   if(Capacitor.getPlatform()!=='android'){setBluAccess(false);setBankEvents(await db.bankEvents.orderBy('receivedAt').reverse().toArray());return;}
@@ -62,16 +75,47 @@ function App(){
     const response=await BluNotifications.getPendingNotifications();
     const mapped=response.items.map(toBluBankEvent);
     if(mapped.length){
-     await db.transaction('rw',db.bankEvents,async()=>{
-      for(const event of mapped){
+     const uniqueMapped=[...new Map(mapped.map(event=>[event.id,event])).values()];
+     const existingRows=await db.bankEvents.bulkGet(uniqueMapped.map(event=>event.id));
+     const newEvents=uniqueMapped.filter((event,index)=>!existingRows[index]);
+     const statementRows=await db.bankStatementRows.toArray();
+     const unmatchedStatementRows=statementRows.filter(row=>!row.matchedNotificationId);
+     const reconciliation=matchBluStatementNotifications(unmatchedStatementRows,newEvents);
+     const eventToRow=new Map<string,string>(reconciliation.matches.map(match=>[match.eventId,match.rowId] as [string,string]));
+     await db.transaction('rw',[db.bankEvents,db.bankStatementRows,db.transactions],async()=>{
+      for(const event of newEvents){
        const existing=await db.bankEvents.get(event.id);
-       if(!existing)await db.bankEvents.add(event);
+       if(existing)continue;
+       const rowId=eventToRow.get(event.id);
+       const statementRow=rowId?await db.bankStatementRows.get(rowId):undefined;
+       if(!statementRow){
+        await db.bankEvents.add(event);
+        continue;
+       }
+       if(statementRow.status==='ignored'||statementRow.status==='out_of_range'){
+        await db.bankEvents.add({...event,status:'ignored'});
+        await db.bankStatementRows.update(statementRow.id,{matchedNotificationId:event.id});
+        continue;
+       }
+       if(statementRow.transactionId&&(statementRow.status==='imported'||statementRow.status==='matched')){
+        const linkedTransaction=await db.transactions.get(statementRow.transactionId);
+        if(linkedTransaction){
+         await db.bankEvents.add({...event,status:'imported',transactionId:linkedTransaction.id});
+         await db.bankStatementRows.update(statementRow.id,{matchedNotificationId:event.id});
+         continue;
+        }
+       }
+       // Keep both records linked in review when the statement row has not yet been classified.
+       // Reviewing either side later updates the other side and creates only one ledger entry.
+       await db.bankEvents.add(event);
+       await db.bankStatementRows.update(statementRow.id,{matchedNotificationId:event.id});
       }
      });
-     await BluNotifications.acknowledgeNotifications({ids:mapped.map(event=>event.id)});
+     await BluNotifications.acknowledgeNotifications({ids:uniqueMapped.map(event=>event.id)});
     }
    }
    setBankEvents(await db.bankEvents.orderBy('receivedAt').reverse().toArray());
+   setBankStatementRows(await db.bankStatementRows.orderBy('date').reverse().toArray());
    if(showMessage)setToast(access.enabled?'اعلان‌های جدید بلو دریافت و بررسی شدند.':'دسترسی اعلان‌های بلو هنوز فعال نشده است.');
   }catch(error){
    if(showMessage)setToast('دریافت اعلان‌های بلو ناموفق بود؛ دوباره تلاش کن.');
@@ -92,21 +136,311 @@ function App(){
    note:kind==='expense'?baseNote+' · دسته‌بندی نیازمند تکمیل':kind==='transfer'?baseNote+' · مقصد انتقال را مشخص کن':baseNote,
   };
   if(event.date<MIN_DATE){setToast('تاریخ اعلان قبل از محدودهٔ قابل ثبت دفتر مالی است.');return;}
-  let alreadyHandled=false;
-  await db.transaction('rw',[db.transactions,db.bankEvents],async()=>{
+  let alreadyHandled=false,needsStatementReview=false;
+  await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
    const current=await db.bankEvents.get(event.id);
    if(!current||current.status==='imported'||current.status==='ignored'){alreadyHandled=true;return;}
+   const linkedRows=await db.bankStatementRows.where('matchedNotificationId').equals(event.id).toArray();
+   if(linkedRows.some(statementRow=>
+     statementRow.status==='needs_review'&&(statementRow.possibleTransactionIds?.length??0)>0
+   )){
+    needsStatementReview=true;
+    return;
+   }
    await db.transactions.add(row);
    await db.bankEvents.update(event.id,{status:'imported',transactionId:row.id});
+   for(const statementRow of linkedRows){
+    if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{
+     status:'matched',reviewRequired:false,transactionId:row.id,possibleTransactionIds:[],
+    });
+   }
   });
+  if(needsStatementReview){
+   setToast('برای جلوگیری از ثبت تکراری، ابتدا ردیف متناظر را در بخش تطبیق گزارش بلو بررسی کن.');
+   return;
+  }
   if(alreadyHandled){setToast('این اعلان قبلاً بررسی شده است.');return;}
   await refresh();
   setToast(kind==='income'?'دریافت به‌عنوان درآمد ثبت شد.':kind==='deposit'?'واریزی غیرِدرآمدی ثبت شد.':kind==='transfer'?'انتقال ثبت شد.':'برداشت به‌عنوان هزینه ثبت شد؛ دسته‌بندی آن را تکمیل کن.');
  }
+
+ async function handleBluStatementFile(e:ChangeEvent<HTMLInputElement>){
+  const input=e.currentTarget;
+  const file=input.files?.[0];
+  input.value='';
+  if(!file)return;
+  setStatementBusy(true);
+  setStatementPreview(null);
+  try{
+   const report=await parseBluStatementBytes(new Uint8Array(await file.arrayBuffer()),file.name);
+   const existingRows=await db.bankStatementRows.bulkGet(report.rows.map(row=>row.id));
+   const existingIds=new Set(existingRows.filter((row):row is BluStatementRow=>Boolean(row)).map(row=>row.id));
+   const events=await db.bankEvents.toArray();
+   const matchResult=matchBluStatementNotifications(report.rows,events);
+   const matchedIds=new Set(matchResult.matches.map(match=>match.rowId));
+   const newRows=report.rows.filter(row=>!existingIds.has(row.id));
+   const manualCandidates=findBluStatementManualCandidates(
+    newRows.filter(row=>row.date>=MIN_DATE&&!matchedIds.has(row.id)),
+    await db.transactions.toArray(),
+   );
+   const newMatched=newRows.filter(row=>matchedIds.has(row.id)).length;
+   const outOfRange=newRows.filter(row=>row.date<MIN_DATE).length;
+   const missing=newRows.filter(row=>row.date>=MIN_DATE&&!matchedIds.has(row.id)).length;
+   setStatementPreview({
+    report,
+    duplicateCount:report.duplicateRows+existingIds.size,
+    existingCount:existingIds.size,
+    matchedCount:newMatched,
+    ambiguousCount:matchResult.ambiguousRowIds.filter(rowId=>!existingIds.has(rowId)).length,
+    newCount:newRows.length,
+    outOfRangeCount:outOfRange,
+    missingNotificationCount:missing,
+    manualCandidateCount:[...manualCandidates.values()].length,
+   });
+   setToast('گزارش با موفقیت روی همین دستگاه خوانده شد و جمع‌های بانکی کنترل شدند.');
+  }catch(error){
+   setToast(error instanceof Error?error.message:'خواندن گزارش بلو ناموفق بود.');
+  }finally{
+   setStatementBusy(false);
+  }
+ }
+
+ function makeStatementTransaction(row:BluStatementRow,kind:TransactionKind,categoryId?:string):Transaction{
+  const document=row.documentNumber?' · سند '+row.documentNumber:'';
+  const descriptor=row.transactionType||'نوع تراکنش نامشخص';
+  const noteText='ثبت از گزارش رسمی بلو · '+descriptor+document;
+  return {
+   id:id(),
+   kind,
+   amount:row.amount,
+   date:row.date,
+   createdAt:new Date().toISOString(),
+   categoryId:kind==='expense'?(categoryId||'other'):undefined,
+   source:kind==='expense'?undefined:kind==='income'?'بلو — منبع نیازمند تکمیل':kind==='deposit'?'بلو — واریزی غیرِدرآمدی':'بلو',
+   note:noteText,
+  };
+ }
+
+ async function importBluStatement(){
+  const preview=statementPreview;
+  if(!preview||statementBusy)return;
+  setStatementBusy(true);
+  try{
+   const report=preview.report;
+   const previousRows=await db.bankStatementRows.bulkGet(report.rows.map(row=>row.id));
+   const existingIds=new Set(previousRows.filter((row):row is BluStatementRow=>Boolean(row)).map(row=>row.id));
+   const events=await db.bankEvents.toArray();
+   const eventById=new Map<string,BluBankEvent>(events.map(event=>[event.id,event] as [string,BluBankEvent]));
+   const transactionsById=new Map<string,Transaction>((await db.transactions.toArray()).map(row=>[row.id,row] as [string,Transaction]));
+   const eligibleRows=report.rows.filter(row=>!existingIds.has(row.id));
+   const matchResult=matchBluStatementNotifications(eligibleRows,events);
+   const matchByRow=new Map<string,string>(matchResult.matches.map(match=>[match.rowId,match.eventId] as [string,string]));
+   const ambiguousIds=new Set(matchResult.ambiguousRowIds);
+   const manualCandidates=findBluStatementManualCandidates(
+    eligibleRows.filter(row=>row.date>=MIN_DATE&&!matchByRow.has(row.id)),
+    [...transactionsById.values()],
+   );
+   const importedAt=new Date().toISOString();
+   const newStatementRows:BluStatementRow[]=[];
+   const newTransactions:Transaction[]=[];
+   const transactionUpdates:Array<{id:string;note:string}>=[];
+   const eventUpdates:Array<{id:string;transactionId:string}>=[];
+   let matchedCount=0;
+   let needsReviewCount=0;
+   let outOfRangeCount=0;
+   let ignoredCount=0;
+   let possibleManualDuplicateCount=0;
+
+   for(const parsedRow of report.rows){
+    if(existingIds.has(parsedRow.id))continue;
+    const suggestion=classifyBluStatementRow(parsedRow);
+    const matchId=matchByRow.get(parsedRow.id);
+    const matchedEvent=matchId?eventById.get(matchId):undefined;
+    const base:BluStatementRow={
+     ...parsedRow,
+     importedAt,
+     status:'needs_review',
+     reviewRequired:suggestion.reviewRequired,
+     ...(suggestion.kind?{suggestedKind:suggestion.kind}:{}),
+     ...(suggestion.categoryId?{suggestedCategoryId:suggestion.categoryId}:{}),
+     ...(matchId?{matchedNotificationId:matchId}:{}),
+    };
+
+    if(parsedRow.date<MIN_DATE){
+     newStatementRows.push({...base,status:'out_of_range'});
+     outOfRangeCount++;
+     continue;
+    }
+
+    if(ambiguousIds.has(parsedRow.id)){
+     const candidates=manualCandidates.get(parsedRow.id)||[];
+     newStatementRows.push({...base,status:'needs_review',reviewRequired:true,...(candidates.length?{possibleTransactionIds:candidates}:{})});
+     needsReviewCount++;
+     if(candidates.length)possibleManualDuplicateCount++;
+     continue;
+    }
+
+    if(matchedEvent?.status==='ignored'){
+     newStatementRows.push({...base,status:'ignored',reviewRequired:false});
+     ignoredCount++;
+     continue;
+    }
+
+    if(matchedEvent?.transactionId){
+     const existingTransaction=transactionsById.get(matchedEvent.transactionId);
+     if(existingTransaction){
+      const marker='جزئیات گزارش بلو: '+(parsedRow.transactionType||'نامشخص')+(parsedRow.documentNumber?' · سند '+parsedRow.documentNumber:'');
+      const currentNote=existingTransaction.note||'';
+      if(!currentNote.includes(marker)){
+       transactionUpdates.push({id:existingTransaction.id,note:currentNote?currentNote+' · '+marker:marker});
+      }
+      newStatementRows.push({
+       ...base,status:'matched',reviewRequired:false,
+       transactionId:existingTransaction.id,
+      });
+      matchedCount++;
+      continue;
+     }
+    }
+
+    const manualCandidateIds=manualCandidates.get(parsedRow.id)||[];
+    if(!matchedEvent&&manualCandidateIds.length){
+     newStatementRows.push({...base,status:'needs_review',reviewRequired:true,possibleTransactionIds:manualCandidateIds});
+     needsReviewCount++;
+     possibleManualDuplicateCount++;
+     continue;
+    }
+
+    if(suggestion.kind&&!suggestion.reviewRequired){
+     const transaction=makeStatementTransaction(parsedRow,suggestion.kind,suggestion.categoryId);
+     newTransactions.push(transaction);
+     newStatementRows.push({
+      ...base,
+      status:matchedEvent?'matched':'imported',
+      reviewRequired:false,
+      transactionId:transaction.id,
+     });
+     if(matchedEvent) {
+      eventUpdates.push({id:matchedEvent.id,transactionId:transaction.id});
+      matchedCount++;
+     }
+     continue;
+    }
+
+    newStatementRows.push(base);
+    needsReviewCount++;
+   }
+
+   await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
+    if(newTransactions.length)await db.transactions.bulkAdd(newTransactions);
+    for(const update of transactionUpdates)await db.transactions.update(update.id,{note:update.note});
+    for(const update of eventUpdates)await db.bankEvents.update(update.id,{status:'imported',transactionId:update.transactionId});
+    if(newStatementRows.length)await db.bankStatementRows.bulkAdd(newStatementRows);
+   });
+   await refresh();
+   setStatementPreview(null);
+   setToast('گزارش پردازش شد: '+newTransactions.length.toLocaleString('fa-IR')+' ثبت جدید، '+matchedCount.toLocaleString('fa-IR')+' تطبیق با اعلان، '+needsReviewCount.toLocaleString('fa-IR')+' مورد نیازمند بررسی، '+outOfRangeCount.toLocaleString('fa-IR')+' خارج از محدوده و '+ignoredCount.toLocaleString('fa-IR')+' مورد نادیده‌گرفته‌شده و '+possibleManualDuplicateCount.toLocaleString('fa-IR')+' احتمال تکرار با ثبت دستی.');
+  }catch(error){
+   setToast(error instanceof Error?error.message:'ورود گزارش بلو ناموفق بود؛ اطلاعاتی ثبت نشد.');
+  }finally{
+   setStatementBusy(false);
+  }
+ }
+
+
+ async function linkStatementToExisting(row:BluStatementRow,transactionId:string){
+  let unavailable=false,ignoredEvent=false;
+  await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
+   const current=await db.bankStatementRows.get(row.id);
+   if(!current||current.status!=='needs_review'){unavailable=true;return;}
+   const linkedEvent=row.matchedNotificationId?await db.bankEvents.get(row.matchedNotificationId):undefined;
+   if(linkedEvent?.status==='ignored'){
+    await db.bankStatementRows.update(row.id,{status:'ignored',reviewRequired:false,possibleTransactionIds:[]});
+    ignoredEvent=true;
+    return;
+   }
+   if(linkedEvent?.transactionId){
+    const linkedTransaction=await db.transactions.get(linkedEvent.transactionId);
+    if(linkedTransaction){
+     await db.bankStatementRows.update(row.id,{status:'matched',reviewRequired:false,transactionId:linkedTransaction.id,possibleTransactionIds:[]});
+     ignoredEvent=false;
+     return;
+    }
+   }
+   const existing=await db.transactions.get(transactionId);
+   if(!existing){unavailable=true;return;}
+   const marker='جزئیات گزارش بلو: '+(row.transactionType||'نامشخص')+(row.documentNumber?' · سند '+row.documentNumber:'');
+   const note=existing.note||'';
+   if(!note.includes(marker))await db.transactions.update(existing.id,{note:note?note+' · '+marker:marker});
+   await db.bankStatementRows.update(row.id,{
+    status:linkedEvent?'matched':'matched',reviewRequired:false,transactionId:existing.id,possibleTransactionIds:[],
+   });
+   if(linkedEvent)await db.bankEvents.update(linkedEvent.id,{status:'imported',transactionId:existing.id});
+  });
+  if(unavailable){setToast('این ثبت قبلی دیگر در دفتر مالی موجود نیست یا ردیف قبلاً تعیین تکلیف شده است.');return;}
+  if(ignoredEvent){await refresh();setToast('اعلان متناظر قبلاً نادیده گرفته شده و ردیف به همان وضعیت منتقل شد.');return;}
+  await refresh();
+  setToast('ردیف گزارش به تراکنش دستی موجود متصل شد و ثبت تکراری ساخته نشد.');
+ }
+
+ async function recordStatementRow(row:BluStatementRow,kind:TransactionKind){
+  if(row.amount<=0||row.date<MIN_DATE){setToast('این ردیف در محدودهٔ قابل ثبت دفتر مالی نیست.');return;}
+  const transaction=makeStatementTransaction(row,kind,row.suggestedCategoryId);
+  let unavailable=false,ignoredEvent=false,alreadyLinked=false;
+  await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
+   const current=await db.bankStatementRows.get(row.id);
+   if(!current||current.status!=='needs_review'){unavailable=true;return;}
+   const linkedEvent=row.matchedNotificationId?await db.bankEvents.get(row.matchedNotificationId):undefined;
+   if(linkedEvent?.status==='ignored'){
+    await db.bankStatementRows.update(row.id,{status:'ignored',reviewRequired:false});
+    ignoredEvent=true;
+    return;
+   }
+   if(linkedEvent?.transactionId){
+    const linkedTransaction=await db.transactions.get(linkedEvent.transactionId);
+    if(linkedTransaction){
+     await db.bankStatementRows.update(row.id,{status:'matched',reviewRequired:false,transactionId:linkedTransaction.id});
+     alreadyLinked=true;
+     return;
+    }
+   }
+   await db.transactions.add(transaction);
+   await db.bankStatementRows.update(row.id,{
+    status:linkedEvent?'matched':'imported',reviewRequired:false,transactionId:transaction.id,
+    suggestedKind:kind,possibleTransactionIds:[],
+   });
+   if(linkedEvent)await db.bankEvents.update(linkedEvent.id,{status:'imported',transactionId:transaction.id});
+  });
+  if(unavailable){setToast('این ردیف قبلاً تعیین تکلیف شده است.');return;}
+  if(ignoredEvent){await refresh();setToast('اعلان متناظر قبلاً نادیده گرفته شده و ردیف دوباره ثبت نشد.');return;}
+  if(alreadyLinked){await refresh();setToast('اعلان متناظر قبلاً در دفتر مالی ثبت شده بود؛ ردیف گزارش به همان تراکنش متصل شد.');return;}
+  await refresh();
+  setToast('ردیف گزارش بلو به دفتر مالی اضافه شد.');
+ }
+
+ async function ignoreStatementRow(row:BluStatementRow){
+  await db.transaction('rw',[db.bankEvents,db.bankStatementRows],async()=>{
+   const current=await db.bankStatementRows.get(row.id);
+   if(current&&current.status==='needs_review')await db.bankStatementRows.update(row.id,{status:'ignored',reviewRequired:false,possibleTransactionIds:[]});
+   if(row.matchedNotificationId){
+    const event=await db.bankEvents.get(row.matchedNotificationId);
+    if(event&&event.status!=='imported')await db.bankEvents.update(event.id,{status:'ignored'});
+   }
+  });
+  await refresh();
+  setToast('ردیف گزارش بانکی نادیده گرفته شد.');
+ }
+
  async function ignoreBankEvent(event:BluBankEvent){
-  await db.transaction('rw',db.bankEvents,async()=>{
+  await db.transaction('rw',[db.bankEvents,db.bankStatementRows],async()=>{
    const current=await db.bankEvents.get(event.id);
-   if(current&&current.status!=='imported')await db.bankEvents.update(event.id,{status:'ignored'});
+   if(current&&current.status!=='imported'){
+    await db.bankEvents.update(event.id,{status:'ignored'});
+    const linkedRows=await db.bankStatementRows.where('matchedNotificationId').equals(event.id).toArray();
+    for(const statementRow of linkedRows){
+     if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{status:'ignored',reviewRequired:false,possibleTransactionIds:[]});
+    }
+   }
   });
   await refresh();
   setToast('اعلان برای ثبت در دفتر مالی نادیده گرفته شد.');
@@ -114,7 +448,32 @@ function App(){
  function applySmartEntry(){const mostRecentIncomeSource=source.trim()||[...transactions].filter(row=>row.kind==='income'&&row.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.source?.trim()||incomeSources[0]||'';const parsed=parseSmartEntry(smartText,incomeSources,mostRecentIncomeSource);if(!parsed){setToast('جمله را واضح‌تر بنویس؛ مثلاً ۲۹۰ هزار ریال درآمد از فروش اپ');return;}setKind(parsed.kind);setAmount(formatGroupedAmount(parsed.amount));setSource(parsed.source);setCounterparty('');setNote('');setSmartText('');setToast(parsed.sourceInferred&&parsed.kind==='income'?`درآمد ${money(parsed.amount)} با منبع «${parsed.source}» تشخیص داده شد`:`مبلغ و نوع تراکنش تشخیص داده شد؛ بررسی کن و ثبت را بزن`);}
  async function saveTransaction(e:FormEvent){e.preventDefault();const n=parseGroupedAmount(amount);if(!Number.isFinite(n)||n<=0){setToast('مبلغ معتبر وارد کن');return;}let transactionDate:string;try{const normalizedDate=dateText.replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString());const parts=normalizedDate.split('/').map(Number);if(parts.length!==3)throw new Error();transactionDate=toIsoFromJalali(parts[0],parts[1],parts[2]);}catch{setToast('تاریخ شمسی را به شکل ۱۴۰۵/۰۲/۱۹ وارد کن');return;}if(transactionDate<MIN_DATE){setToast('ثبت قبل از ۱۹ اردیبهشت ۱۴۰۵ مجاز نیست');return;}setDate(transactionDate);const row:Transaction={id:editing||id(),kind,amount:n,date:transactionDate,createdAt:new Date().toISOString(),categoryId:kind==='expense'?categoryId:undefined,source:kind==='expense'?undefined:(source.trim()||undefined),counterparty:kind==='deposit'?(counterparty.trim()||undefined):undefined,note:note.trim()||undefined};await db.transactions.put(row);setEditing(null);setAmount('');if(kind!=='income')setSource('');setCounterparty('');setNote('');setDate(todayIso());setDateText(toJalaliLabel(todayIso()));await refresh();if(messagesEnabled&&kind!=='transfer')setToast(randomMessage(kind==='expense'?'expense':kind==='deposit'?'deposit':'income'));else setToast('تراکنش ثبت شد');}
  async function editTransaction(t:Transaction){setEditing(t.id);setKind(t.kind);setAmount(formatGroupedAmount(t.amount));setDate(t.date);setDateText(toJalaliLabel(t.date));setCategoryId(t.categoryId||'food');setSource(t.source||'');setCounterparty(t.counterparty||'');setNote(t.note||'');setTab('home');window.scrollTo({top:0,behavior:'smooth'});}
- async function deleteTransaction(t:Transaction){if(!confirm('این تراکنش حذف شود؟'))return;await db.transactions.delete(t.id);await refresh();setToast('تراکنش حذف شد');}
+ async function deleteTransaction(t:Transaction){
+  if(!confirm('این تراکنش حذف شود؟'))return;
+  await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
+   await db.transactions.delete(t.id);
+   const relatedEvents=await db.bankEvents.toArray();
+   for(const event of relatedEvents){
+    if(event.transactionId===t.id)await db.bankEvents.update(event.id,{status:'pending',transactionId:undefined});
+   }
+   const linkedRows=await db.bankStatementRows.where('transactionId').equals(t.id).toArray();
+   for(const statementRow of linkedRows){
+    await db.bankStatementRows.update(statementRow.id,{
+     status:'needs_review',reviewRequired:true,transactionId:undefined,possibleTransactionIds:[],
+    });
+   }
+   const candidateRows=await db.bankStatementRows.toArray();
+   for(const statementRow of candidateRows){
+    if(statementRow.possibleTransactionIds?.includes(t.id)){
+     await db.bankStatementRows.update(statementRow.id,{
+      possibleTransactionIds:statementRow.possibleTransactionIds.filter(id=>id!==t.id),
+     });
+    }
+   }
+  });
+  await refresh();
+  setToast('تراکنش حذف شد؛ اعلان یا ردیف گزارش مرتبط دوباره برای بررسی باز شد.');
+ }
  async function addAsset(e:FormEvent){e.preventDefault();const name=assetName.trim();if(!name)return;if(assets.some(a=>a.name===name)){setToast('این نام دارایی قبلاً ثبت شده است');return;}const a={id:id(),name,kind:assetKind,unit:assetKind==='gold'?'گرم':assetUnit,currentPrice:0};await db.assets.add(a);setAssets(await db.assets.toArray());setAssetName('');setToast('دارایی اضافه شد');}
  function startRenameAsset(a:InvestmentAsset){setRenamingAsset(a.id);setAssetNameDraft(a.name);}
  async function saveAssetName(a:InvestmentAsset){const name=assetNameDraft.trim();if(!name){setToast('نام صندوق نمی‌تواند خالی باشد');return;}if(assets.some(other=>other.id!==a.id&&other.name.toLocaleLowerCase()===name.toLocaleLowerCase())){setToast('این نام برای دارایی دیگری ثبت شده است');return;}if(name!==a.name){await db.assets.update(a.id,{name});setAssets(await db.assets.toArray());setToast('نام صندوق / دارایی اصلاح شد');}setRenamingAsset(null);setAssetNameDraft('');}
@@ -127,7 +486,7 @@ function App(){
  async function renameCategory(c:Category){const name=prompt('نام جدید دسته‌بندی',c.name)?.trim();if(!name||name===c.name)return;await db.categories.update(c.id,{name});setCategories(await db.categories.toArray());setToast('نام دسته‌بندی تغییر کرد');}
  async function toggleCategory(c:Category){await db.categories.update(c.id,{active:!c.active});setCategories(await db.categories.toArray());setToast(c.active?'دسته‌بندی غیرفعال شد':'دسته‌بندی فعال شد');}
  async function updateMarketPrice(a:InvestmentAsset){const p=parseGroupedAmount(marketPrice);if(!(p>0))return;await db.assets.update(a.id,{currentPrice:p});setAssets(await db.assets.toArray());setMarketPrice('');setToast('قیمت روز ذخیره شد');}
- async function exportBackup(){const data={format:'samsont-finance-backup',schemaVersion:4,currency:'IRR',exportedAt:new Date().toISOString(),transactions,categories,assets,trades,bankEvents,settings:{messagesEnabled,accountingMethod,paletteId,darkMode,currency:'IRR'}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});download(blob,`samsont-backup-${todayIso()}.json`);}
+ async function exportBackup(){const data={format:'samsont-finance-backup',schemaVersion:5,currency:'IRR',exportedAt:new Date().toISOString(),transactions,categories,assets,trades,bankEvents,bankStatementRows,settings:{messagesEnabled,accountingMethod,paletteId,darkMode,currency:'IRR'}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});download(blob,`samsont-backup-${todayIso()}.json`);}
  async function importBackup(e:ChangeEvent<HTMLInputElement>){
   const input=e.target,file=input.files?.[0];if(!file)return;
   try{
@@ -135,9 +494,9 @@ function App(){
    if(!confirm('اطلاعات فعلی این برنامه با داده‌های فایل پشتیبان جایگزین می‌شود. قبل از ادامه مطمئن شو که از اطلاعات فعلی نسخه پشتیبان داری. ادامه می‌دهی؟'))return;
    const current=await db.settings.get('main');
    const nextSettings:AppSettings={...DEFAULT_SETTINGS,...current?.value,...backup.settings,minDate:MIN_DATE,currency:'IRR'};
-   await db.transaction('rw',[db.transactions,db.categories,db.assets,db.trades,db.settings,db.bankEvents],async()=>{
-    await db.transactions.clear();await db.categories.clear();await db.assets.clear();await db.trades.clear();await db.bankEvents.clear();
-    await db.transactions.bulkAdd(backup.transactions);await db.categories.bulkAdd(backup.categories);await db.assets.bulkAdd(backup.assets);await db.trades.bulkAdd(backup.trades);if(backup.bankEvents.length)await db.bankEvents.bulkAdd(backup.bankEvents);
+   await db.transaction('rw',[db.transactions,db.categories,db.assets,db.trades,db.settings,db.bankEvents,db.bankStatementRows],async()=>{
+    await db.transactions.clear();await db.categories.clear();await db.assets.clear();await db.trades.clear();await db.bankEvents.clear();await db.bankStatementRows.clear();
+    await db.transactions.bulkAdd(backup.transactions);await db.categories.bulkAdd(backup.categories);await db.assets.bulkAdd(backup.assets);await db.trades.bulkAdd(backup.trades);if(backup.bankEvents.length)await db.bankEvents.bulkAdd(backup.bankEvents);if(backup.bankStatementRows.length)await db.bankStatementRows.bulkAdd(backup.bankStatementRows);
     await db.settings.put({id:'main',value:nextSettings});
    });
    await refresh();
@@ -221,6 +580,59 @@ function App(){
   </div>
   {Capacitor.getPlatform()!=='android'&&<small className="hint">این قابلیت به نسخهٔ اندروید سامسونت نیاز دارد و در نسخهٔ وب فعال نیست.</small>}
  </div>
+
+ <div className="panel bank-statement-panel">
+  <div className="panel-heading"><div><span className="eyebrow">LOCAL STATEMENT AUDIT</span><h3>تطبیق دوره‌ای با گزارش رسمی بلو</h3></div><FileSpreadsheet size={20}/></div>
+  <p className="muted">اعلان‌های بلو منبع اصلی ثبت لحظه‌ای هستند. این گزارش فقط برای پیدا کردن اعلان‌های ازدست‌رفته، تکمیل جزئیات و کنترل صحت مانده‌هاست. فایل Excel در همین دستگاه خوانده می‌شود و به هیچ سروری ارسال نمی‌شود.</p>
+  <div className="settings-actions">
+   <label className="secondary-btn file-label"><FileSpreadsheet size={16}/> انتخاب گزارش Excel بلو<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={statementBusy} onChange={e=>void handleBluStatementFile(e)}/></label>
+   {statementBusy&&<span className="hint">در حال بررسی فایل روی دستگاه…</span>}
+  </div>
+  {statementPreview&&<>
+   <div className="stat-grid bank-statement-stats">
+    <Stat title="ردیف‌های معتبر گزارش" value={statementPreview.report.totalRows.toLocaleString('fa-IR')} icon={<FileSpreadsheet/>} tone="blue"/>
+    <Stat title="ردیف جدید برای پردازش" value={statementPreview.newCount.toLocaleString('fa-IR')} icon={<Plus/>} tone="green"/>
+    <Stat title="تطبیق با اعلان‌های بلو" value={statementPreview.matchedCount.toLocaleString('fa-IR')} icon={<BellRing/>} tone="blue"/>
+    <Stat title="موارد تکراری" value={statementPreview.duplicateCount.toLocaleString('fa-IR')} icon={<RefreshCw/>} tone="purple"/>
+   </div>
+   <div className="report-total"><span>ماندهٔ ابتدا: <b>{money(statementPreview.report.summary.openingBalance)}</b></span><span>ماندهٔ پایان: <b>{money(statementPreview.report.summary.closingBalance)}</b></span></div>
+   <div className="bank-event-meta">
+    <span>واریز: {money(statementPreview.report.summary.totalCredit)}</span>
+    <span>برداشت: {money(statementPreview.report.summary.totalDebit)}</span>
+    <span>خارج از محدودهٔ دفتر: {statementPreview.outOfRangeCount.toLocaleString('fa-IR')}</span>
+    <span>بدون اعلان متناظر: {statementPreview.missingNotificationCount.toLocaleString('fa-IR')}</span>
+    <span>احتمال ثبت دستی قبلی: {statementPreview.manualCandidateCount.toLocaleString('fa-IR')}</span>
+    {statementPreview.ambiguousCount>0&&<span>تطبیق مبهم: {statementPreview.ambiguousCount.toLocaleString('fa-IR')}</span>}
+   </div>
+   <p className="hint status-ok">جمع واریزها، برداشت‌ها و معادلهٔ ماندهٔ ابتدا و انتهای دوره با خلاصهٔ خود بانک تطبیق دارد.</p>
+   <div className="settings-actions">
+    <button className="primary-btn" type="button" disabled={statementBusy||statementPreview.newCount===0} onClick={()=>void importBluStatement()}><FileSpreadsheet size={16}/> تطبیق و ثبت ردیف‌های جدید</button>
+    <button className="secondary-btn" type="button" disabled={statementBusy} onClick={()=>setStatementPreview(null)}>لغو پیش‌نمایش</button>
+   </div>
+  </>}
+  {bankStatementRows.length>0&&<div className="bank-event-meta"><span>ردیف‌های آرشیوشدهٔ گزارش: {bankStatementRows.length.toLocaleString('fa-IR')}</span><span>منتظر تعیین ماهیت: {bankStatementRows.filter(row=>row.status==='needs_review').length.toLocaleString('fa-IR')}</span><span>خارج از محدوده: {bankStatementRows.filter(row=>row.status==='out_of_range').length.toLocaleString('fa-IR')}</span></div>}
+ </div>
+ {bankStatementRows.some(row=>row.status==='needs_review')&&<div className="panel">
+  <div className="panel-heading"><div><span className="eyebrow">STATEMENT REVIEW QUEUE</span><h3>ردیف‌های گزارش نیازمند تعیین ماهیت</h3></div><span className="live-dot">{bankStatementRows.filter(row=>row.status==='needs_review').length.toLocaleString('fa-IR')} مورد</span></div>
+  <div className="bank-event-list">{bankStatementRows.filter(row=>row.status==='needs_review').map(row=><article className="bank-event" key={row.id}>
+   <div className="bank-event-top"><span className={row.direction==='credit'?'bank-direction credit':'bank-direction debit'}>{row.transactionType||'نوع نامشخص'}</span><b className={row.direction==='credit'?'positive':'negative'}>{money(row.amount)}</b></div>
+   <div className="bank-event-meta"><span>{row.jalaliDate}</span><span>{row.time}</span>{row.documentNumber&&<span>سند {row.documentNumber}</span>}</div>
+   {row.description&&<div className="bank-event-status">{row.description}</div>}
+   {row.possibleTransactionIds&&row.possibleTransactionIds.length>0&&<div className="bank-event-status">
+    <b>احتمال ثبت دستی قبلی:</b> اگر یکی از موارد زیر همان تراکنش است، آن را متصل کن تا دوباره شمرده نشود.
+    {row.possibleTransactionIds.map(transactionId=>{
+     const candidate=transactions.find(item=>item.id===transactionId);
+     return candidate?<div className="bank-event-meta" key={transactionId}><span>{candidate.kind==='expense'?'هزینه':candidate.kind==='income'?'درآمد':candidate.kind==='deposit'?'واریزی':'انتقال'} · {candidate.note||candidate.source||'ثبت بدون توضیح'}</span><button className="mini-action" type="button" onClick={()=>void linkStatementToExisting(row,transactionId)}>تطبیق با این ثبت</button></div>:null;
+    })}
+   </div>}
+   <div className="bank-event-actions">
+    {row.direction==='credit'&&<><button className="primary-btn" type="button" onClick={()=>void recordStatementRow(row,'income')}>ثبت درآمد</button><button className="secondary-btn" type="button" onClick={()=>void recordStatementRow(row,'deposit')}>واریزی غیرِدرآمدی</button></>}
+    {row.direction==='debit'&&<><button className="primary-btn" type="button" onClick={()=>void recordStatementRow(row,'expense')}>ثبت هزینه</button><button className="secondary-btn" type="button" onClick={()=>void recordStatementRow(row,'transfer')}>ثبت انتقال</button></>}
+    <button className="mini-action" type="button" onClick={()=>void ignoreStatementRow(row)}>نادیده گرفتن</button>
+   </div>
+  </article>)}</div>
+ </div>}
+
  <div className="panel">
   <div className="panel-heading"><div><span className="eyebrow">LOCAL REVIEW QUEUE</span><h3>صندوق تراکنش‌های بانکی</h3></div><span className="live-dot">{bankEvents.filter(event=>event.status==='pending'||event.status==='needs_review').length.toLocaleString('fa-IR')} مورد منتظر بررسی</span></div>
   {bankEvents.length===0?<Empty text="هنوز اعلانی از بلو دریافت نشده است. پس از فعال‌سازی دسترسی، اعلان‌های بعدی در این قسمت ظاهر می‌شوند."/>:
@@ -255,7 +667,7 @@ function App(){
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">PREFERENCES</span><h3>ترجیحات برنامه</h3></div></div><label className="setting-line"><span><b>پیام‌های شکرگزاری</b><small>یادآوری شکر نعمت‌ها پس از ثبت تراکنش</small></span><input type="checkbox" checked={messagesEnabled} onChange={async e=>{setMessagesEnabled(e.target.checked);await savePreferences({messagesEnabled:e.target.checked});}}/></label><div className="setting-line"><span><b>روش محاسبه بهای تمام‌شده</b><small>مبنای محاسبه سود و زیان معاملات فروش</small></span><select className="period-select" value={accountingMethod} onChange={async e=>{const next=e.target.value as 'FIFO'|'AVERAGE';setAccountingMethod(next);await savePreferences({accountingMethod:next});}}><option value="FIFO">FIFO</option><option value="AVERAGE">میانگین موزون</option></select></div><div className="setting-line"><span><b>حداقل تاریخ قابل ثبت</b><small>۱۹ اردیبهشت ۱۴۰۵</small></span><b>۱۴۰۵/۰۲/۱۹</b></div><div className="setting-line"><span><b>واحد پول</b><small>واحد استاندارد تراکنش‌ها و دارایی‌های سامسونت</small></span><b>ریال (IRR)</b></div><div className="setting-line"><span><b>ذخیره‌سازی</b><small>IndexedDB روی همین دستگاه</small></span><span className="status-ok">فعال</span></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORIES</span><h3>دسته‌بندی هزینه‌ها</h3></div></div><form className="asset-form" onSubmit={addCategory}><input className="field" placeholder="نام دسته‌بندی جدید" value={newCategoryName} onChange={e=>setNewCategoryName(e.target.value)}/><button className="primary-btn"><Plus size={16}/> افزودن</button></form>{categories.map(c=><div className="category-row" key={c.id}><span>{c.icon}</span><b>{c.name}</b><span className={c.active?'status-ok':'muted'}>{c.active?'فعال':'غیرفعال'}</span><button className="mini-action" onClick={()=>renameCategory(c)}>ویرایش</button><button className="mini-action" onClick={()=>toggleCategory(c)}>{c.active?'غیرفعال':'فعال'}</button></div>)}</div>
  </section>}
- <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۸</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
+ <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۹</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
 }
 function Stat({title,value,icon,tone}:{title:string;value:string;icon:ReactNode;tone:string}){return <div className={`stat-card`}><div className={`stat-icon ${tone}`}>{icon}</div><span>{title}</span><b>{value}</b></div>}
 function Empty({text}:{text:string}){return <div className="empty-state">{text}</div>}

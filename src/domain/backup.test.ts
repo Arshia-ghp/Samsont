@@ -75,6 +75,22 @@ describe('backup validation and currency migration', () => {
     expect(parseBackup(backup).bankEvents).toEqual([event]);
   });
 
+  it('validates and restores schema-v5 Blu statement rows', () => {
+    const backup = {
+      ...validBackup(),
+      schemaVersion: 5,
+      currency: 'IRR',
+      bankEvents: [],
+      bankStatementRows: [{"id":"statement-row-1","documentNumber":"7002","transactionType":"انتقال به کارت","description":"انتقال آزمایشی","direction":"debit","amount":190,"balance":1110,"jalaliDate":"1405/02/20","time":"12:00:00","date":"2026-05-10","importedAt":"2026-05-10T09:00:00.000Z","status":"matched","reviewRequired":false,"transactionId":"tx-1","matchedNotificationId":"notice-1","suggestedKind":"transfer"}],
+    };
+    expect(parseBackup(backup).bankStatementRows).toEqual([{"id":"statement-row-1","documentNumber":"7002","transactionType":"انتقال به کارت","description":"انتقال آزمایشی","direction":"debit","amount":190,"balance":1110,"jalaliDate":"1405/02/20","time":"12:00:00","date":"2026-05-10","importedAt":"2026-05-10T09:00:00.000Z","status":"matched","reviewRequired":false,"transactionId":"tx-1","matchedNotificationId":"notice-1","suggestedKind":"transfer"}]);
+  });
+
+  it('defaults statement rows to an empty list in older schema-v4 backups', () => {
+    const backup = { ...validBackup(), schemaVersion: 4, currency: 'IRR', bankEvents: [] };
+    expect(parseBackup(backup).bankStatementRows).toEqual([]);
+  });
+
   it('rejects bank events from packages other than Blu', () => {
     const backup = { ...validBackup(), schemaVersion: 4, currency: 'IRR', bankEvents: [{
       id: 'other-app', source: 'blu', sourcePackage: 'com.example.other',

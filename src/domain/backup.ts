@@ -6,6 +6,7 @@ import type {
   InvestmentTrade,
   Transaction,
   BluBankEvent,
+  BluStatementRow,
 } from './types';
 
 export interface ParsedBackup {
@@ -14,6 +15,7 @@ export interface ParsedBackup {
   assets: InvestmentAsset[];
   trades: InvestmentTrade[];
   bankEvents: BluBankEvent[];
+  bankStatementRows: BluStatementRow[];
   settings: Partial<AppSettings>;
 }
 
@@ -186,6 +188,78 @@ function parseBankEvent(value: unknown, index: number): BluBankEvent {
   };
 }
 
+function parseBankStatementRow(value: unknown, index: number): BluStatementRow {
+  if (!isRecord(value)) throw new Error(`ردیف گزارش بانکی شماره ${index + 1} معتبر نیست.`);
+  const direction = value.direction;
+  if (direction !== 'credit' && direction !== 'debit') throw new Error(`جهت ردیف گزارش بانکی شماره ${index + 1} معتبر نیست.`);
+  const status = value.status;
+  if (!['matched', 'imported', 'needs_review', 'out_of_range', 'ignored'].includes(String(status))) {
+    throw new Error(`وضعیت ردیف گزارش بانکی شماره ${index + 1} معتبر نیست.`);
+  }
+  const nullableText = (raw: unknown, label: string): string | null => {
+    if (raw === null || raw === undefined || raw === '') return null;
+    if (typeof raw !== 'string') throw new Error(`فیلد «${label}» در ردیف گزارش بانکی معتبر نیست.`);
+    return raw;
+  };
+  const nullableMoney = (raw: unknown, label: string, minimum: number): number | null => {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < minimum) {
+      throw new Error(`مقدار «${label}» در ردیف گزارش بانکی معتبر نیست.`);
+    }
+    return raw;
+  };
+  const importedAt = requiredString(value.importedAt, 'زمان ورود ردیف گزارش بانکی');
+  if (Number.isNaN(Date.parse(importedAt))) throw new Error('زمان ورود ردیف گزارش بانکی معتبر نیست.');
+  if (typeof value.reviewRequired !== 'boolean') throw new Error('وضعیت بررسی ردیف گزارش بانکی معتبر نیست.');
+  if (typeof value.description !== 'string') throw new Error('شرح ردیف گزارش بانکی معتبر نیست.');
+  if (typeof value.time !== 'string' || !/^\d{2}:\d{2}:\d{2}$/.test(value.time)) {
+    throw new Error('ساعت ردیف گزارش بانکی معتبر نیست.');
+  }
+  if (typeof value.jalaliDate !== 'string' || !/^\d{4}\/\d{2}\/\d{2}$/.test(value.jalaliDate)) {
+    throw new Error('تاریخ شمسی ردیف گزارش بانکی معتبر نیست.');
+  }
+  const suggestedKind = value.suggestedKind;
+  if (suggestedKind !== undefined && !['expense', 'income', 'deposit', 'transfer'].includes(String(suggestedKind))) {
+    throw new Error('نوع پیشنهادی ردیف گزارش بانکی معتبر نیست.');
+  }
+  const optionalString = (name: string): string | undefined => {
+    const field = value[name];
+    if (field === undefined || field === null || field === '') return undefined;
+    if (typeof field !== 'string') throw new Error(`فیلد «${name}» در ردیف گزارش بانکی معتبر نیست.`);
+    return field;
+  };
+  const possibleTransactionIds = value.possibleTransactionIds;
+  if (possibleTransactionIds !== undefined &&
+      (!Array.isArray(possibleTransactionIds) ||
+       possibleTransactionIds.some(item => typeof item !== 'string' || item.trim().length === 0))) {
+    throw new Error('فهرست ثبت‌های احتمالی تکراری در ردیف گزارش بانکی معتبر نیست.');
+  }
+  return {
+    id: requiredString(value.id, 'شناسه ردیف گزارش بانکی'),
+    documentNumber: nullableText(value.documentNumber, 'شماره سند'),
+    transactionType: nullableText(value.transactionType, 'نوع تراکنش'),
+    description: value.description,
+    direction,
+    amount: (() => {
+      const amount = finiteNumber(value.amount, 'مبلغ ردیف گزارش بانکی', 1);
+      if (!Number.isSafeInteger(amount)) throw new Error('مبلغ ردیف گزارش بانکی باید عدد صحیح امن باشد.');
+      return amount;
+    })(),
+    balance: nullableMoney(value.balance, 'مانده ردیف گزارش بانکی', 0),
+    jalaliDate: value.jalaliDate,
+    time: value.time,
+    date: validDate(value.date, 'ردیف گزارش بانکی'),
+    importedAt,
+    status: status as BluStatementRow['status'],
+    reviewRequired: value.reviewRequired,
+    ...(optionalString('transactionId') ? { transactionId: optionalString('transactionId') } : {}),
+    ...(optionalString('matchedNotificationId') ? { matchedNotificationId: optionalString('matchedNotificationId') } : {}),
+    ...(suggestedKind ? { suggestedKind: suggestedKind as BluStatementRow['suggestedKind'] } : {}),
+    ...(optionalString('suggestedCategoryId') ? { suggestedCategoryId: optionalString('suggestedCategoryId') } : {}),
+    ...(possibleTransactionIds ? { possibleTransactionIds: possibleTransactionIds as string[] } : {}),
+  };
+}
+
 function parseSettings(value: unknown): Partial<AppSettings> {
   if (value === undefined || value === null) return {};
   if (!isRecord(value)) throw new Error('بخش تنظیمات فایل پشتیبان معتبر نیست.');
@@ -230,7 +304,7 @@ export function parseBackup(value: unknown): ParsedBackup {
     typeof schemaVersion !== 'number' ||
     !Number.isSafeInteger(schemaVersion) ||
     schemaVersion < 1 ||
-    schemaVersion > 4
+    schemaVersion > 5
   ) {
     throw new Error('نسخه ساختار فایل پشتیبان پشتیبانی نمی‌شود.');
   }
@@ -272,11 +346,16 @@ export function parseBackup(value: unknown): ParsedBackup {
     ? []
     : assertArray(value.bankEvents, 'اعلان‌های بانکی').map(parseBankEvent);
 
+  const bankStatementRows = value.bankStatementRows === undefined && schemaVersion <= 4
+    ? []
+    : assertArray(value.bankStatementRows, 'ردیف‌های گزارش بانکی').map(parseBankStatementRow);
+
   assertUniqueIds(transactions, 'تراکنش‌ها');
   assertUniqueIds(categories, 'دسته‌بندی‌ها');
   assertUniqueIds(assets, 'دارایی‌ها');
   assertUniqueIds(trades, 'معاملات');
   assertUniqueIds(bankEvents, 'اعلان‌های بانکی');
+  assertUniqueIds(bankStatementRows, 'ردیف‌های گزارش بانکی');
 
   return {
     transactions,
@@ -284,6 +363,7 @@ export function parseBackup(value: unknown): ParsedBackup {
     assets,
     trades,
     bankEvents,
+    bankStatementRows,
     settings: parseSettings(value.settings),
   };
 }

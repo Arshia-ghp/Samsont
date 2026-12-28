@@ -1,7 +1,7 @@
 {
   "name": "samsont",
   "private": true,
-  "version": "0.1.8",
+  "version": "0.1.9",
   "type": "module",
   "scripts": {
     "predev": "python .github/scripts/generate_android_icons.py",
@@ -28,7 +28,8 @@
     "lucide-react": "0.468.0",
     "jalaali-js": "1.2.8",
     "@capacitor/filesystem": "8.1.2",
-    "@capacitor/share": "8.0.1"
+    "@capacitor/share": "8.0.1",
+    "fflate": "0.8.4"
   },
   "devDependencies": {
     "@capacitor/cli": "8.7.2",

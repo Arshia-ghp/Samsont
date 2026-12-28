@@ -13,6 +13,27 @@ export interface InvestmentAsset { id: string; name: string; symbol?: string; ki
 export interface AppSettings { messagesEnabled: boolean; accountingMethod: 'FIFO'|'AVERAGE'; minDate: string; currency: 'IRR'; paletteId: string; darkMode: boolean }
 
 export type BluBankEventDirection = 'credit' | 'debit';
+export type BluStatementRowStatus = 'matched' | 'imported' | 'needs_review' | 'out_of_range' | 'ignored';
+export interface BluStatementRow {
+  id: string;
+  documentNumber: string | null;
+  transactionType: string | null;
+  description: string;
+  direction: BluBankEventDirection;
+  amount: number;
+  balance: number | null;
+  jalaliDate: string;
+  time: string;
+  date: string;
+  importedAt: string;
+  status: BluStatementRowStatus;
+  reviewRequired: boolean;
+  transactionId?: string;
+  matchedNotificationId?: string;
+  suggestedKind?: TransactionKind;
+  suggestedCategoryId?: string;
+  possibleTransactionIds?: string[];
+}
 export type BluBankEventStatus = 'pending' | 'needs_review' | 'imported' | 'ignored';
 export interface BluBankEvent {
   id: string;
