@@ -10,8 +10,7 @@ from pathlib import Path
 
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 EXPECTED_APP_ID = "ir.samsont.finance"
-EXPECTED_SERVICE = ".notifications.BluNotificationListenerService"
-EXPECTED_SERVICE_FQCN = "ir.samsont.finance.notifications.BluNotificationListenerService"
+EXPECTED_SERVICE = "ir.samsont.finance.notifications.BluNotificationListenerService"
 EXPECTED_PERMISSION = "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
 EXPECTED_ACTION = "android.service.notification.NotificationListenerService"
 
@@ -26,11 +25,11 @@ def verify_source_manifest(manifest_path: Path, gradle_path: Path) -> None:
     if not gradle_path.is_file():
         fail(f"app Gradle file not found: {gradle_path}")
 
+    # Capacitor's Gradle template can express applicationId with or without "=".
     gradle = gradle_path.read_text(encoding="utf-8")
-    namespace_match = re.search(r"\bnamespace\s+['\"]([^'\"]+)['\"]", gradle)
-    application_id_match = re.search(r"\bapplicationId\s+['\"]([^'\"]+)['\"]", gradle)
-    if not namespace_match or namespace_match.group(1) != EXPECTED_APP_ID:
-        fail("Android namespace does not match the listener's Java package ir.samsont.finance")
+    application_id_match = re.search(
+        r"\bapplicationId\s*=?\s*['\"]([^'\"]+)['\"]", gradle
+    )
     if application_id_match and application_id_match.group(1) != EXPECTED_APP_ID:
         fail("Android applicationId does not match ir.samsont.finance")
 
@@ -45,10 +44,10 @@ def verify_source_manifest(manifest_path: Path, gradle_path: Path) -> None:
 
     matches = [
         item for item in app.findall("service")
-        if item.get(ANDROID_NS + "name") in {EXPECTED_SERVICE, EXPECTED_SERVICE_FQCN}
+        if item.get(ANDROID_NS + "name") == EXPECTED_SERVICE
     ]
     if len(matches) != 1:
-        fail(f"expected exactly one service declaration for {EXPECTED_SERVICE_FQCN}, found {len(matches)}")
+        fail(f"expected exactly one service declaration for {EXPECTED_SERVICE}, found {len(matches)}")
 
     service = matches[0]
     if service.get(ANDROID_NS + "permission") != EXPECTED_PERMISSION:
@@ -66,7 +65,7 @@ def verify_source_manifest(manifest_path: Path, gradle_path: Path) -> None:
     if EXPECTED_ACTION not in actions:
         fail("listener service is missing the NotificationListenerService intent-filter action")
 
-    print("Source manifest OK: service, BIND permission, exported=true and intent action are present.")
+    print("Source manifest OK: fully-qualified service, BIND permission, exported=true and intent action are present.")
 
 
 def verify_packaged_apk(apk_path: Path, aapt_path: Path) -> None:
@@ -85,9 +84,8 @@ def verify_packaged_apk(apk_path: Path, aapt_path: Path) -> None:
         fail("aapt could not read the packaged APK manifest: " + result.stderr[-1200:])
 
     manifest_dump = result.stdout
-    if EXPECTED_SERVICE_FQCN not in manifest_dump and EXPECTED_SERVICE not in manifest_dump:
-        fail("packaged APK is missing the Blu notification listener service")
     for marker, description in (
+        (EXPECTED_SERVICE, "fully-qualified Blu notification listener service"),
         (EXPECTED_PERMISSION, "BIND_NOTIFICATION_LISTENER_SERVICE permission"),
         (EXPECTED_ACTION, "NotificationListenerService intent-filter action"),
     ):
