@@ -52,7 +52,7 @@ function App(){
   async function refresh(){const [t,c,as,tr,be]=await Promise.all([db.transactions.orderBy('date').reverse().toArray(),db.categories.toArray(),db.assets.toArray(),db.trades.toArray(),db.bankEvents.orderBy('receivedAt').reverse().toArray()]);setTransactions(t);setCategories(c);setAssets(as);setTrades(tr);setBankEvents(be);}
 
  async function syncBluNotifications(showMessage=false){
-  if(!Capacitor.isNativePlatform()){setBluAccess(false);setBankEvents(await db.bankEvents.orderBy('receivedAt').reverse().toArray());return;}
+  if(Capacitor.getPlatform()!=='android'){setBluAccess(false);setBankEvents(await db.bankEvents.orderBy('receivedAt').reverse().toArray());return;}
   if(bluSyncLock.current)return;
   bluSyncLock.current=true;
   try{
@@ -78,7 +78,7 @@ function App(){
   }finally{bluSyncLock.current=false;}
  }
  async function openBluAccessSettings(){
-  if(!Capacitor.isNativePlatform()){setToast('خواندن اعلان‌ها فقط در نسخهٔ اندروید امکان‌پذیر است.');return;}
+  if(Capacitor.getPlatform()!=='android'){setToast('خواندن اعلان‌ها فقط در نسخهٔ اندروید امکان‌پذیر است.');return;}
   try{await BluNotifications.openAccessSettings();}catch{setToast('بازکردن تنظیمات دسترسی اعلان‌ها ناموفق بود.');}
  }
  async function recordBankEvent(event:BluBankEvent,kind:TransactionKind){
@@ -91,15 +91,23 @@ function App(){
    source:kind==='expense'?undefined:kind==='income'?'بلو — منبع نیازمند تکمیل':kind==='deposit'?'بلو — واریزی غیرِدرآمدی':'بلو',
    note:kind==='expense'?baseNote+' · دسته‌بندی نیازمند تکمیل':kind==='transfer'?baseNote+' · مقصد انتقال را مشخص کن':baseNote,
   };
+  if(event.date<MIN_DATE){setToast('تاریخ اعلان قبل از محدودهٔ قابل ثبت دفتر مالی است.');return;}
+  let alreadyHandled=false;
   await db.transaction('rw',[db.transactions,db.bankEvents],async()=>{
+   const current=await db.bankEvents.get(event.id);
+   if(!current||current.status==='imported'||current.status==='ignored'){alreadyHandled=true;return;}
    await db.transactions.add(row);
    await db.bankEvents.update(event.id,{status:'imported',transactionId:row.id});
   });
+  if(alreadyHandled){setToast('این اعلان قبلاً بررسی شده است.');return;}
   await refresh();
   setToast(kind==='income'?'دریافت به‌عنوان درآمد ثبت شد.':kind==='deposit'?'واریزی غیرِدرآمدی ثبت شد.':kind==='transfer'?'انتقال ثبت شد.':'برداشت به‌عنوان هزینه ثبت شد؛ دسته‌بندی آن را تکمیل کن.');
  }
  async function ignoreBankEvent(event:BluBankEvent){
-  await db.bankEvents.update(event.id,{status:'ignored'});
+  await db.transaction('rw',db.bankEvents,async()=>{
+   const current=await db.bankEvents.get(event.id);
+   if(current&&current.status!=='imported')await db.bankEvents.update(event.id,{status:'ignored'});
+  });
   await refresh();
   setToast('اعلان برای ثبت در دفتر مالی نادیده گرفته شد.');
  }
@@ -211,7 +219,7 @@ function App(){
    <button className="primary-btn" type="button" onClick={()=>void openBluAccessSettings()}>فعال‌سازی دسترسی اعلان‌ها</button>
    <button className="secondary-btn" type="button" onClick={()=>void syncBluNotifications(true)}><RefreshCw size={16}/> بررسی اعلان‌های جدید</button>
   </div>
-  {!Capacitor.isNativePlatform()&&<small className="hint">این قابلیت به نسخهٔ اندروید سامسونت نیاز دارد و در نسخهٔ وب فعال نیست.</small>}
+  {Capacitor.getPlatform()!=='android'&&<small className="hint">این قابلیت به نسخهٔ اندروید سامسونت نیاز دارد و در نسخهٔ وب فعال نیست.</small>}
  </div>
  <div className="panel">
   <div className="panel-heading"><div><span className="eyebrow">LOCAL REVIEW QUEUE</span><h3>صندوق تراکنش‌های بانکی</h3></div><span className="live-dot">{bankEvents.filter(event=>event.status==='pending'||event.status==='needs_review').length.toLocaleString('fa-IR')} مورد منتظر بررسی</span></div>
@@ -242,7 +250,7 @@ function App(){
  {tab==='settings'&&<section className="settings-grid">
  <div className="panel theme-panel"><div className="panel-heading"><div><span className="eyebrow">COLOR & APPEARANCE</span><h3>شخصی‌سازی رنگ‌بندی</h3></div></div><p className="muted">سه پالت هماهنگ و مینیمال، با حالت روشن و تاریک؛ طلایی اشرافی و مشکی مات در کنار ترکیب سرمه‌ای و برنز.</p><div className="theme-mode-switch"><button type="button" className={darkMode?'selected':''} onClick={()=>changeThemeMode(true)}>تاریک</button><button type="button" className={!darkMode?'selected':''} onClick={()=>changeThemeMode(false)}>روشن</button></div><div className="palette-list">{PALETTES.map(p=><button type="button" key={p.id} className={paletteId===p.id?'palette-option selected':'palette-option'} onClick={()=>changePalette(p.id)}><span className="palette-copy"><b>{p.name}</b><small>{darkMode?'حالت تاریک':'حالت روشن'}</small></span><span className="swatches">{p.samples.map((color,i)=><i key={i} style={{background:color}}/>)}</span>{paletteId===p.id&&<span className="palette-check">✓</span>}</button>)}</div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">DATA CONTROL</span><h3>پشتیبان‌گیری و بازیابی</h3></div></div><p className="muted">اطلاعات روی همین دستگاه نگهداری می‌شود. برای جلوگیری از ازدست‌رفتن داده‌ها، مرتباً نسخه پشتیبان بگیر.</p><div className="settings-actions"><button className="primary-btn" onClick={exportBackup}><Download size={17}/> دریافت پشتیبان JSON</button><button className="secondary-btn" type="button" onClick={()=>void exportCsv()}><FileSpreadsheet size={17}/> دریافت / اشتراک‌گذاری CSV</button><label className="secondary-btn file-label"><Plus size={17}/> بازیابی پشتیبان JSON<input type="file" accept="application/json" onChange={importBackup}/></label></div></div>
- <div className="panel"><div className="panel-heading"><div><span className="eyebrow">BLU BANK CONNECTION</span><h3>اتصال به بلوبانک</h3></div><BellRing size={18}/></div><p className="muted">در نسخهٔ اندروید، سامسونت اعلان‌های تراکنش بلو را به‌صورت خودکار و فقط روی همین دستگاه دریافت می‌کند. برای اعلان‌های ازدست‌رفته، گزارش رسمی بانک بعداً برای تطبیق استفاده می‌شود.</p><div className="setting-line"><span><b>وضعیت دسترسی اعلان‌ها</b><small>مجوز را خودت از تنظیمات ویژهٔ اندروید فعال می‌کنی.</small></span><b className={bluAccess?'status-ok':'muted'}>{!Capacitor.isNativePlatform()?'فقط نسخه اندروید':bluAccess?'فعال':'فعال نشده'}</b></div><div className="settings-actions"><button className="primary-btn" type="button" onClick={()=>void openBluAccessSettings()}>تنظیم دسترسی اعلان‌ها</button><button className="secondary-btn" type="button" onClick={()=>setTab('bank')}>باز کردن صندوق اعلان‌های بلو</button></div></div>
+ <div className="panel"><div className="panel-heading"><div><span className="eyebrow">BLU BANK CONNECTION</span><h3>اتصال به بلوبانک</h3></div><BellRing size={18}/></div><p className="muted">در نسخهٔ اندروید، سامسونت اعلان‌های تراکنش بلو را به‌صورت خودکار و فقط روی همین دستگاه دریافت می‌کند. برای اعلان‌های ازدست‌رفته، گزارش رسمی بانک بعداً برای تطبیق استفاده می‌شود.</p><div className="setting-line"><span><b>وضعیت دسترسی اعلان‌ها</b><small>مجوز را خودت از تنظیمات ویژهٔ اندروید فعال می‌کنی.</small></span><b className={bluAccess?'status-ok':'muted'}>{Capacitor.getPlatform()!=='android'?'فقط نسخه اندروید':bluAccess?'فعال':'فعال نشده'}</b></div><div className="settings-actions"><button className="primary-btn" type="button" onClick={()=>void openBluAccessSettings()}>تنظیم دسترسی اعلان‌ها</button><button className="secondary-btn" type="button" onClick={()=>setTab('bank')}>باز کردن صندوق اعلان‌های بلو</button></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">HELP & SUPPORT</span><h3>پشتیبانی سامسونت</h3></div></div><p className="muted">برای دریافت راهنمایی، درخواست پشتیبانی را از طریق پیام‌رسان یا برنامه ایمیل گوشی به اشتراک بگذار.</p><div className="settings-actions"><button className="primary-btn" type="button" onClick={requestSupport}><MessageCircle size={17}/> درخواست پشتیبانی</button></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">PREFERENCES</span><h3>ترجیحات برنامه</h3></div></div><label className="setting-line"><span><b>پیام‌های شکرگزاری</b><small>یادآوری شکر نعمت‌ها پس از ثبت تراکنش</small></span><input type="checkbox" checked={messagesEnabled} onChange={async e=>{setMessagesEnabled(e.target.checked);await savePreferences({messagesEnabled:e.target.checked});}}/></label><div className="setting-line"><span><b>روش محاسبه بهای تمام‌شده</b><small>مبنای محاسبه سود و زیان معاملات فروش</small></span><select className="period-select" value={accountingMethod} onChange={async e=>{const next=e.target.value as 'FIFO'|'AVERAGE';setAccountingMethod(next);await savePreferences({accountingMethod:next});}}><option value="FIFO">FIFO</option><option value="AVERAGE">میانگین موزون</option></select></div><div className="setting-line"><span><b>حداقل تاریخ قابل ثبت</b><small>۱۹ اردیبهشت ۱۴۰۵</small></span><b>۱۴۰۵/۰۲/۱۹</b></div><div className="setting-line"><span><b>واحد پول</b><small>واحد استاندارد تراکنش‌ها و دارایی‌های سامسونت</small></span><b>ریال (IRR)</b></div><div className="setting-line"><span><b>ذخیره‌سازی</b><small>IndexedDB روی همین دستگاه</small></span><span className="status-ok">فعال</span></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORIES</span><h3>دسته‌بندی هزینه‌ها</h3></div></div><form className="asset-form" onSubmit={addCategory}><input className="field" placeholder="نام دسته‌بندی جدید" value={newCategoryName} onChange={e=>setNewCategoryName(e.target.value)}/><button className="primary-btn"><Plus size={16}/> افزودن</button></form>{categories.map(c=><div className="category-row" key={c.id}><span>{c.icon}</span><b>{c.name}</b><span className={c.active?'status-ok':'muted'}>{c.active?'فعال':'غیرفعال'}</span><button className="mini-action" onClick={()=>renameCategory(c)}>ویرایش</button><button className="mini-action" onClick={()=>toggleCategory(c)}>{c.active?'غیرفعال':'فعال'}</button></div>)}</div>
