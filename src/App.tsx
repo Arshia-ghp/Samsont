@@ -115,6 +115,7 @@ function App(){
     }
    }
    setBankEvents(await db.bankEvents.orderBy('receivedAt').reverse().toArray());
+   setBankStatementRows(await db.bankStatementRows.orderBy('date').reverse().toArray());
    if(showMessage)setToast(access.enabled?'اعلان‌های جدید بلو دریافت و بررسی شدند.':'دسترسی اعلان‌های بلو هنوز فعال نشده است.');
   }catch(error){
    if(showMessage)setToast('دریافت اعلان‌های بلو ناموفق بود؛ دوباره تلاش کن.');
