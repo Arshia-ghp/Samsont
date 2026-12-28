@@ -11,7 +11,7 @@ import { DEFAULT_SETTINGS } from './domain/defaults';
 import { parseBackup } from './domain/backup';
 import { formatGroupedAmount, parseGroupedAmount, parseOptionalGroupedAmount } from './lib/amount';
 
-const money=(n:number)=>new Intl.NumberFormat('fa-IR',{maximumFractionDigits:0}).format(Math.round(n))+' تومان';
+const money=(n:number)=>new Intl.NumberFormat('en-US',{maximumFractionDigits:0}).format(Math.round(n))+' تومان';
 const id=()=>crypto.randomUUID();
 type Tab='home'|'history'|'invest'|'settings';
 type Period='day'|'week'|'month'|'year';
