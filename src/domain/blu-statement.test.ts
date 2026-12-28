@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import {
   classifyBluStatementRow,
+  findBluStatementManualCandidates,
   matchBluStatementNotifications,
   parseBluStatementBytes,
 } from './blu-statement';
-import type { BluBankEvent } from './types';
+import type { BluBankEvent, Transaction } from './types';
 
 const headers = [
   'مانده (ریال)', 'برداشت (ریال)', 'واریز (ریال)', 'نوع تراکنش',
@@ -122,6 +123,19 @@ describe('Blu Excel statement parser', () => {
     expect(classifyBluStatementRow(transfer)).toEqual({ kind: 'transfer', reviewRequired: false });
     expect(classifyBluStatementRow(fee)).toEqual({ kind: 'expense', categoryId: 'other', reviewRequired: false });
     expect(classifyBluStatementRow(credit)).toEqual({ kind: 'deposit', reviewRequired: false });
+  });
+
+
+  it('flags matching manual ledger entries as candidates rather than silently adding a duplicate', async () => {
+    const report = await parseBluStatementBytes(workbookBytes());
+    const transfer = report.rows.find(row => row.transactionType === 'انتقال به کارت')!;
+    const existing: Transaction = {
+      id: 'manual-transfer-1', kind: 'transfer', amount: transfer.amount,
+      date: transfer.date, createdAt: '2026-05-10T13:00:00.000Z',
+      note: 'انتقال دستی',
+    };
+    const candidates = findBluStatementManualCandidates([transfer], [existing]);
+    expect(candidates.get(transfer.id)).toEqual([existing.id]);
   });
 
   it('matches a notification using date, direction, amount and minute without comparing balance', async () => {
