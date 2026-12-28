@@ -46,14 +46,39 @@ const validBackup = () => ({
   },
 });
 
-describe('backup validation', () => {
-  it('accepts a complete backup and strips legacy account references', () => {
+describe('backup validation and currency migration', () => {
+  it('converts every legacy Toman money field to Rial and strips legacy account references', () => {
     const parsed = parseBackup(validBackup());
-    expect(parsed.transactions[0].amount).toBe(125000);
+    expect(parsed.transactions[0].amount).toBe(1250000);
     expect(parsed.transactions[0]).not.toHaveProperty('accountId');
     expect(parsed.assets[0].kind).toBe('gold');
+    expect(parsed.assets[0].currentPrice).toBe(50000000);
+    expect(parsed.trades[0].unitPrice).toBe(45000000);
+    expect(parsed.trades[0].fee).toBe(100000);
+    expect(parsed.trades[0].tax).toBe(0);
     expect(parsed.settings.accountingMethod).toBe('AVERAGE');
     expect(parsed.settings.messagesEnabled).toBe(false);
+  });
+
+  it('does not convert amounts in a version 3 Rial backup', () => {
+    const backup = { ...validBackup(), schemaVersion: 3, currency: 'IRR' };
+    const parsed = parseBackup(backup);
+    expect(parsed.transactions[0].amount).toBe(125000);
+    expect(parsed.assets[0].currentPrice).toBe(5000000);
+    expect(parsed.trades[0].unitPrice).toBe(4500000);
+    expect(parsed.trades[0].fee).toBe(10000);
+  });
+
+  it('treats a backup without a schema version as a legacy Toman backup', () => {
+    const backup = validBackup() as Record<string, unknown>;
+    delete backup.schemaVersion;
+    const parsed = parseBackup(backup);
+    expect(parsed.transactions[0].amount).toBe(1250000);
+  });
+
+  it('rejects unsupported future backup schema versions', () => {
+    const backup = { ...validBackup(), schemaVersion: 99, currency: 'IRR' };
+    expect(() => parseBackup(backup)).toThrow('نسخه ساختار');
   });
 
   it('rejects a missing transaction array before any database mutation', () => {
@@ -66,6 +91,12 @@ describe('backup validation', () => {
     const backup = validBackup();
     backup.transactions[0].amount = Number.NaN;
     expect(() => parseBackup(backup)).toThrow('مبلغ تراکنش');
+  });
+
+  it('rejects legacy amounts that cannot be represented safely in Rial', () => {
+    const backup = validBackup();
+    backup.transactions[0].amount = Number.MAX_SAFE_INTEGER;
+    expect(() => parseBackup(backup)).toThrow('محدوده عدد امن');
   });
 
   it('rejects invalid trading quantities and negative fees', () => {

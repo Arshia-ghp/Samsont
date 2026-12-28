@@ -1,3 +1,4 @@
+import { tomanToRial } from '../lib/amount';
 import type {
   AppSettings,
   Category,
@@ -168,6 +169,10 @@ function parseSettings(value: unknown): Partial<AppSettings> {
     if (typeof value.darkMode !== 'boolean') throw new Error('حالت نمایش در پشتیبان معتبر نیست.');
     result.darkMode = value.darkMode;
   }
+  if (value.currency !== undefined) {
+    if (value.currency !== 'IRR') throw new Error('واحد پول فایل پشتیبان پشتیبانی نمی‌شود.');
+    result.currency = 'IRR';
+  }
   return result;
 }
 
@@ -180,14 +185,50 @@ export function parseBackup(value: unknown): ParsedBackup {
     throw new Error('فرمت فایل پشتیبان سامسونت معتبر نیست.');
   }
 
-  const transactions = assertArray(value.transactions, 'تراکنش‌ها')
+  // Backups before schema v3 stored monetary values in Toman. Older Riz backups
+  // without a version are treated as legacy Toman backups for compatibility.
+  const schemaVersion = value.schemaVersion === undefined ? 1 : value.schemaVersion;
+  if (
+    typeof schemaVersion !== 'number' ||
+    !Number.isSafeInteger(schemaVersion) ||
+    schemaVersion < 1 ||
+    schemaVersion > 3
+  ) {
+    throw new Error('نسخه ساختار فایل پشتیبان پشتیبانی نمی‌شود.');
+  }
+  const isLegacyToman = schemaVersion <= 2;
+  if (!isLegacyToman && value.currency !== 'IRR') {
+    throw new Error('واحد پول فایل پشتیبان جدید باید ریال باشد.');
+  }
+
+  const parsedTransactions = assertArray(value.transactions, 'تراکنش‌ها')
     .map(parseTransaction);
+  const transactions = isLegacyToman
+    ? parsedTransactions.map(row => ({ ...row, amount: tomanToRial(row.amount) }))
+    : parsedTransactions;
+
   const categories = assertArray(value.categories, 'دسته‌بندی‌ها')
     .map(parseCategory);
-  const assets = assertArray(value.assets, 'دارایی‌ها')
+
+  const parsedAssets = assertArray(value.assets, 'دارایی‌ها')
     .map(parseAsset);
-  const trades = assertArray(value.trades, 'معاملات')
+  const assets = isLegacyToman
+    ? parsedAssets.map(row => ({
+        ...row,
+        ...(row.currentPrice === undefined ? {} : { currentPrice: tomanToRial(row.currentPrice) }),
+      }))
+    : parsedAssets;
+
+  const parsedTrades = assertArray(value.trades, 'معاملات')
     .map(parseTrade);
+  const trades = isLegacyToman
+    ? parsedTrades.map(row => ({
+        ...row,
+        unitPrice: tomanToRial(row.unitPrice),
+        fee: tomanToRial(row.fee),
+        tax: tomanToRial(row.tax),
+      }))
+    : parsedTrades;
 
   assertUniqueIds(transactions, 'تراکنش‌ها');
   assertUniqueIds(categories, 'دسته‌بندی‌ها');

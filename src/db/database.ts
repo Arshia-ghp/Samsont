@@ -1,13 +1,87 @@
 import Dexie, { type Table } from 'dexie';
 import type { Transaction, Category, InvestmentAsset, InvestmentTrade, AppSettings } from '../domain/types';
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS } from '../domain/defaults';
+import { tomanToRial } from '../lib/amount';
+
 class SamsontDatabase extends Dexie {
- transactions!:Table<Transaction,string>; categories!:Table<Category,string>;
- assets!:Table<InvestmentAsset,string>; trades!:Table<InvestmentTrade,string>; settings!:Table<{id:string;value:AppSettings},string>;
- constructor(){super('samsont-finance');this.version(1).stores({transactions:'id,date,kind,categoryId,source,accountId',categories:'id,name,active',accounts:'id,name',assets:'id,name,kind',trades:'id,assetId,date,side',settings:'id'});this.version(2).stores({transactions:'id,date,kind,categoryId,source',categories:'id,name,active',assets:'id,name,kind',trades:'id,assetId,date,side',settings:'id'}).upgrade(tx=>Promise.all([tx.table('transactions').toCollection().modify((row:any)=>{delete row.accountId;delete row.destinationAccountId;}),tx.table('trades').toCollection().modify((row:any)=>{delete row.accountId;})]));}
+  transactions!: Table<Transaction, string>;
+  categories!: Table<Category, string>;
+  assets!: Table<InvestmentAsset, string>;
+  trades!: Table<InvestmentTrade, string>;
+  settings!: Table<{ id: string; value: AppSettings }, string>;
+
+  constructor() {
+    super('samsont-finance');
+
+    this.version(1).stores({
+      transactions: 'id,date,kind,categoryId,source,accountId',
+      categories: 'id,name,active',
+      accounts: 'id,name',
+      assets: 'id,name,kind',
+      trades: 'id,assetId,date,side',
+      settings: 'id',
+    });
+
+    this.version(2)
+      .stores({
+        transactions: 'id,date,kind,categoryId,source',
+        categories: 'id,name,active',
+        assets: 'id,name,kind',
+        trades: 'id,assetId,date,side',
+        settings: 'id',
+      })
+      .upgrade(tx =>
+        Promise.all([
+          tx.table('transactions').toCollection().modify((row: any) => {
+            delete row.accountId;
+            delete row.destinationAccountId;
+          }),
+          tx.table('trades').toCollection().modify((row: any) => {
+            delete row.accountId;
+          }),
+        ]),
+      );
+
+    // Version 2 stored every monetary value as Toman even though settings used IRR.
+    // Upgrade each persisted monetary field exactly once when moving the database to version 3.
+    this.version(3)
+      .stores({
+        transactions: 'id,date,kind,categoryId,source',
+        categories: 'id,name,active',
+        assets: 'id,name,kind',
+        trades: 'id,assetId,date,side',
+        settings: 'id',
+      })
+      .upgrade(tx =>
+        Promise.all([
+          tx.table('transactions').toCollection().modify((row: Transaction) => {
+            row.amount = tomanToRial(row.amount);
+          }),
+          tx.table('assets').toCollection().modify((row: InvestmentAsset) => {
+            if (row.currentPrice !== undefined) {
+              row.currentPrice = tomanToRial(row.currentPrice);
+            }
+          }),
+          tx.table('trades').toCollection().modify((row: InvestmentTrade) => {
+            row.unitPrice = tomanToRial(row.unitPrice);
+            row.fee = tomanToRial(row.fee);
+            row.tax = tomanToRial(row.tax);
+          }),
+          tx.table('settings').toCollection().modify((row: { id: string; value: AppSettings }) => {
+            row.value = { ...row.value, currency: 'IRR' };
+          }),
+        ]),
+      );
+  }
 }
-export const db=new SamsontDatabase();
-export async function initializeDatabase(){
- if((await db.categories.count())===0) await db.categories.bulkAdd(DEFAULT_CATEGORIES);
- if(!(await db.settings.get('main'))) await db.settings.put({id:'main',value:DEFAULT_SETTINGS});
+
+export const db = new SamsontDatabase();
+
+export async function initializeDatabase() {
+  if ((await db.categories.count()) === 0) {
+    await db.categories.bulkAdd(DEFAULT_CATEGORIES);
+  }
+  if (!(await db.settings.get('main'))) {
+    await db.settings.put({ id: 'main', value: DEFAULT_SETTINGS });
+  }
 }

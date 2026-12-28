@@ -25,7 +25,7 @@ export interface SmartEntryResult {
 
 export function parseSmartEntry(text: string, knownSources: string[] = [], lastUsedSource = ''): SmartEntryResult | null {
   const normalized = clean(text);
-  const amountMatch = normalized.match(/(\d+(?:[,.٬،٫]\d+)*)\s*(میلیارد|میلیون|ملیون|هزار)?\s*(?:تومان|تومن)?/);
+  const amountMatch = normalized.match(/(\d+(?:[,.٬،٫]\d+)*)\s*(میلیارد|میلیون|ملیون|هزار)?\s*(ریال|تومان|تومن)?/);
   if (!amountMatch) return null;
 
   const numericText = amountMatch[1].replace(/[,٬،]/g, '').replace(/٫/g, '.');
@@ -34,7 +34,8 @@ export function parseSmartEntry(text: string, knownSources: string[] = [], lastU
   const multiplier = amountMatch[2] === 'هزار' ? 1_000
     : amountMatch[2] === 'میلیون' || amountMatch[2] === 'ملیون' ? 1_000_000
     : amountMatch[2] === 'میلیارد' ? 1_000_000_000 : 1;
-  const amount = Math.round(numeric * multiplier);
+  const currencyMultiplier = amountMatch[3] === 'تومان' || amountMatch[3] === 'تومن' ? 10 : 1;
+  const amount = Math.round(numeric * multiplier * currencyMultiplier);
   if (!Number.isSafeInteger(amount) || amount <= 0) return null;
 
   const isDeposit = /غیر\s*درآمدی|واریزی|بازپرداخت|برگشت\s*وجه|پس\s*دادن\s*قرض/.test(normalized);
@@ -60,7 +61,7 @@ export function parseSmartEntry(text: string, knownSources: string[] = [], lastU
     } else {
       const remainder = normalized
         .replace(amountMatch[0], ' ')
-        .replace(/تومان|تومن|درآمد|دریافتی|واریزی|غیر\s*درآمدی|از|بابت|مال|دریافت|حقوق|دستمزد|سود/g, ' ')
+        .replace(/تومان|تومن|ریال|درآمد|دریافتی|واریزی|غیر\s*درآمدی|از|بابت|مال|دریافت|حقوق|دستمزد|سود/g, ' ')
         .replace(/[.!،؛]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
