@@ -14,7 +14,7 @@ import { DEFAULT_SETTINGS } from './domain/defaults';
 import { parseBackup } from './domain/backup';
 import { formatGroupedAmount, parseGroupedAmount, parseOptionalGroupedAmount } from './lib/amount';
 import { toBluBankEvent } from './domain/blu-bank-events';
-import { parseBluStatementBytes, classifyBluStatementRow, matchBluStatementNotifications, type ParsedBluStatement } from './domain/blu-statement';
+import { parseBluStatementBytes, classifyBluStatementRow, findBluStatementManualCandidates, matchBluStatementNotifications, type ParsedBluStatement } from './domain/blu-statement';
 import type { BluBankEvent, BluStatementRow } from './domain/types';
 import BluNotifications from './plugins/blu-notifications';
 
@@ -31,6 +31,7 @@ type StatementPreview = {
   newCount: number;
   outOfRangeCount: number;
   missingNotificationCount: number;
+  manualCandidateCount: number;
 };
 function range(period:Period,base=todayIso()){return getPersianRange(period,base);}
 type Palette = {id:string;name:string;dark:string[];light:string[];samples:string[]};
@@ -135,6 +136,10 @@ function App(){
    const matchResult=matchBluStatementNotifications(report.rows,events);
    const matchedIds=new Set(matchResult.matches.map(match=>match.rowId));
    const newRows=report.rows.filter(row=>!existingIds.has(row.id));
+   const manualCandidates=findBluStatementManualCandidates(
+    newRows.filter(row=>row.date>=MIN_DATE&&!matchedIds.has(row.id)),
+    await db.transactions.toArray(),
+   );
    const newMatched=newRows.filter(row=>matchedIds.has(row.id)).length;
    const outOfRange=newRows.filter(row=>row.date<MIN_DATE).length;
    const missing=newRows.filter(row=>row.date>=MIN_DATE&&!matchedIds.has(row.id)).length;
@@ -147,6 +152,7 @@ function App(){
     newCount:newRows.length,
     outOfRangeCount:outOfRange,
     missingNotificationCount:missing,
+    manualCandidateCount:[...manualCandidates.values()].length,
    });
    setToast('گزارش با موفقیت روی همین دستگاه خوانده شد و جمع‌های بانکی کنترل شدند.');
   }catch(error){
@@ -183,9 +189,14 @@ function App(){
    const events=await db.bankEvents.toArray();
    const eventById=new Map<string,BluBankEvent>(events.map(event=>[event.id,event] as [string,BluBankEvent]));
    const transactionsById=new Map<string,Transaction>((await db.transactions.toArray()).map(row=>[row.id,row] as [string,Transaction]));
-   const matchResult=matchBluStatementNotifications(report.rows.filter(row=>!existingIds.has(row.id)),events);
+   const eligibleRows=report.rows.filter(row=>!existingIds.has(row.id));
+   const matchResult=matchBluStatementNotifications(eligibleRows,events);
    const matchByRow=new Map<string,string>(matchResult.matches.map(match=>[match.rowId,match.eventId] as [string,string]));
    const ambiguousIds=new Set(matchResult.ambiguousRowIds);
+   const manualCandidates=findBluStatementManualCandidates(
+    eligibleRows.filter(row=>row.date>=MIN_DATE&&!matchByRow.has(row.id)),
+    [...transactionsById.values()],
+   );
    const importedAt=new Date().toISOString();
    const newStatementRows:BluStatementRow[]=[];
    const newTransactions:Transaction[]=[];
@@ -195,6 +206,7 @@ function App(){
    let needsReviewCount=0;
    let outOfRangeCount=0;
    let ignoredCount=0;
+   let possibleManualDuplicateCount=0;
 
    for(const parsedRow of report.rows){
     if(existingIds.has(parsedRow.id))continue;
@@ -218,8 +230,10 @@ function App(){
     }
 
     if(ambiguousIds.has(parsedRow.id)){
-     newStatementRows.push({...base,status:'needs_review',reviewRequired:true});
+     const candidates=manualCandidates.get(parsedRow.id)||[];
+     newStatementRows.push({...base,status:'needs_review',reviewRequired:true,...(candidates.length?{possibleTransactionIds:candidates}:{})});
      needsReviewCount++;
+     if(candidates.length)possibleManualDuplicateCount++;
      continue;
     }
 
@@ -244,6 +258,14 @@ function App(){
       matchedCount++;
       continue;
      }
+    }
+
+    const manualCandidateIds=manualCandidates.get(parsedRow.id)||[];
+    if(!matchedEvent&&manualCandidateIds.length){
+     newStatementRows.push({...base,status:'needs_review',reviewRequired:true,possibleTransactionIds:manualCandidateIds});
+     needsReviewCount++;
+     possibleManualDuplicateCount++;
+     continue;
     }
 
     if(suggestion.kind&&!suggestion.reviewRequired){
@@ -274,12 +296,38 @@ function App(){
    });
    await refresh();
    setStatementPreview(null);
-   setToast('گزارش پردازش شد: '+newTransactions.length.toLocaleString('fa-IR')+' ثبت جدید، '+matchedCount.toLocaleString('fa-IR')+' تطبیق با اعلان، '+needsReviewCount.toLocaleString('fa-IR')+' مورد نیازمند بررسی، '+outOfRangeCount.toLocaleString('fa-IR')+' خارج از محدوده و '+ignoredCount.toLocaleString('fa-IR')+' مورد نادیده‌گرفته‌شده.');
+   setToast('گزارش پردازش شد: '+newTransactions.length.toLocaleString('fa-IR')+' ثبت جدید، '+matchedCount.toLocaleString('fa-IR')+' تطبیق با اعلان، '+needsReviewCount.toLocaleString('fa-IR')+' مورد نیازمند بررسی، '+outOfRangeCount.toLocaleString('fa-IR')+' خارج از محدوده و '+ignoredCount.toLocaleString('fa-IR')+' مورد نادیده‌گرفته‌شده و '+possibleManualDuplicateCount.toLocaleString('fa-IR')+' احتمال تکرار با ثبت دستی.');
   }catch(error){
    setToast(error instanceof Error?error.message:'ورود گزارش بلو ناموفق بود؛ اطلاعاتی ثبت نشد.');
   }finally{
    setStatementBusy(false);
   }
+ }
+
+
+ async function linkStatementToExisting(row:BluStatementRow,transactionId:string){
+  let unavailable=false,ignoredEvent=false;
+  await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
+   const current=await db.bankStatementRows.get(row.id);
+   if(!current||current.status!=='needs_review'){unavailable=true;return;}
+   const existing=await db.transactions.get(transactionId);
+   if(!existing){unavailable=true;return;}
+   const marker='جزئیات گزارش بلو: '+(row.transactionType||'نامشخص')+(row.documentNumber?' · سند '+row.documentNumber:'');
+   const note=existing.note||'';
+   if(!note.includes(marker))await db.transactions.update(existing.id,{note:note?note+' · '+marker:marker});
+   await db.bankStatementRows.update(row.id,{
+    status:'matched',reviewRequired:false,transactionId:existing.id,possibleTransactionIds:[],
+   });
+   if(row.matchedNotificationId){
+    const event=await db.bankEvents.get(row.matchedNotificationId);
+    if(event?.status==='ignored'){ignoredEvent=true;return;}
+    if(event)await db.bankEvents.update(event.id,{status:'imported',transactionId:existing.id});
+   }
+  });
+  if(unavailable){setToast('این ثبت قبلی دیگر در دفتر مالی موجود نیست یا ردیف قبلاً تعیین تکلیف شده است.');return;}
+  if(ignoredEvent){setToast('اعلان متناظر قبلاً نادیده گرفته شده است؛ ردیف بدون اتصال باقی ماند.');return;}
+  await refresh();
+  setToast('ردیف گزارش به تراکنش دستی موجود متصل شد و ثبت تکراری ساخته نشد.');
  }
 
  async function recordStatementRow(row:BluStatementRow,kind:TransactionKind){
@@ -306,7 +354,7 @@ function App(){
    await db.transactions.add(transaction);
    await db.bankStatementRows.update(row.id,{
     status:linkedEvent?'matched':'imported',reviewRequired:false,transactionId:transaction.id,
-    suggestedKind:kind,
+    suggestedKind:kind,possibleTransactionIds:[],
    });
    if(linkedEvent)await db.bankEvents.update(linkedEvent.id,{status:'imported',transactionId:transaction.id});
   });
@@ -475,6 +523,7 @@ function App(){
     <span>برداشت: {money(statementPreview.report.summary.totalDebit)}</span>
     <span>خارج از محدودهٔ دفتر: {statementPreview.outOfRangeCount.toLocaleString('fa-IR')}</span>
     <span>بدون اعلان متناظر: {statementPreview.missingNotificationCount.toLocaleString('fa-IR')}</span>
+    <span>احتمال ثبت دستی قبلی: {statementPreview.manualCandidateCount.toLocaleString('fa-IR')}</span>
     {statementPreview.ambiguousCount>0&&<span>تطبیق مبهم: {statementPreview.ambiguousCount.toLocaleString('fa-IR')}</span>}
    </div>
    <p className="hint status-ok">جمع واریزها، برداشت‌ها و معادلهٔ ماندهٔ ابتدا و انتهای دوره با خلاصهٔ خود بانک تطبیق دارد.</p>
@@ -491,6 +540,13 @@ function App(){
    <div className="bank-event-top"><span className={row.direction==='credit'?'bank-direction credit':'bank-direction debit'}>{row.transactionType||'نوع نامشخص'}</span><b className={row.direction==='credit'?'positive':'negative'}>{money(row.amount)}</b></div>
    <div className="bank-event-meta"><span>{row.jalaliDate}</span><span>{row.time}</span>{row.documentNumber&&<span>سند {row.documentNumber}</span>}</div>
    {row.description&&<div className="bank-event-status">{row.description}</div>}
+   {row.possibleTransactionIds&&row.possibleTransactionIds.length>0&&<div className="bank-event-status">
+    <b>احتمال ثبت دستی قبلی:</b> اگر یکی از موارد زیر همان تراکنش است، آن را متصل کن تا دوباره شمرده نشود.
+    {row.possibleTransactionIds.map(transactionId=>{
+     const candidate=transactions.find(item=>item.id===transactionId);
+     return candidate?<div className="bank-event-meta" key={transactionId}><span>{candidate.kind==='expense'?'هزینه':candidate.kind==='income'?'درآمد':candidate.kind==='deposit'?'واریزی':'انتقال'} · {candidate.note||candidate.source||'ثبت بدون توضیح'}</span><button className="mini-action" type="button" onClick={()=>void linkStatementToExisting(row,transactionId)}>تطبیق با این ثبت</button></div>:null;
+    })}
+   </div>}
    <div className="bank-event-actions">
     {row.direction==='credit'&&<><button className="primary-btn" type="button" onClick={()=>void recordStatementRow(row,'income')}>ثبت درآمد</button><button className="secondary-btn" type="button" onClick={()=>void recordStatementRow(row,'deposit')}>واریزی غیرِدرآمدی</button></>}
     {row.direction==='debit'&&<><button className="primary-btn" type="button" onClick={()=>void recordStatementRow(row,'expense')}>ثبت هزینه</button><button className="secondary-btn" type="button" onClick={()=>void recordStatementRow(row,'transfer')}>ثبت انتقال</button></>}
