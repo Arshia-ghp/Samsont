@@ -137,6 +137,22 @@ describe('Blu Excel statement parser', () => {
       .toEqual([{ rowId: transfer.id, eventId: event.id }]);
   });
 
+
+  it('leaves non-unique notification matches ambiguous instead of guessing', async () => {
+    const report = await parseBluStatementBytes(workbookBytes());
+    const transfer = report.rows.find(row => row.transactionType === 'انتقال به کارت')!;
+    const event: BluBankEvent = {
+      id: 'notice-ambiguous', source: 'blu', sourcePackage: 'com.samanpr.blu',
+      direction: 'debit', amount: 190, balance: 1090, jalaliDate: '1405/02/20',
+      time: '12:00', date: transfer.date, receivedAt: '2026-05-10T08:30:00.000Z',
+      description: 'برداشت پول', status: 'pending',
+    };
+    const secondEvent = { ...event, id: 'notice-ambiguous-2' };
+    const result = matchBluStatementNotifications([transfer], [event, secondEvent]);
+    expect(result.matches).toEqual([]);
+    expect(result.ambiguousRowIds).toEqual([transfer.id]);
+  });
+
   it('blocks import when the bank summary does not reconcile to the statement rows', async () => {
     await expect(parseBluStatementBytes(workbookBytes(1101)))
       .rejects.toThrow('معادلهٔ مانده');
