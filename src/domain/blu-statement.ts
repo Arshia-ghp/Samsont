@@ -224,10 +224,14 @@ function rialValue(value: string | undefined, label: string): number {
   if (value === undefined || value.trim() === '') {
     throw new Error('مقدار «' + label + '» در خلاصهٔ گزارش بلو پیدا نشد.');
   }
-  const normalized = normalizeDigits(value);
-  const digits = normalized.replace(/[^\d]/g, '');
-  const amount = Number(digits);
-  if (!digits || !Number.isSafeInteger(amount) || amount < 0) {
+  const normalized = normalizeDigits(value).trim();
+  // XLSX numeric cells may be serialized as decimal or scientific notation (e.g. 11000.0 or 8.9251793E7).
+  // Parse those as actual numbers; only strip separators from bank-formatted text such as "11,392,453 (ریال)".
+  const isRawNumber = /^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(normalized);
+  const amount = isRawNumber
+    ? Number(normalized)
+    : Number(normalized.replace(/[^\d]/g, ''));
+  if (!Number.isSafeInteger(amount) || amount < 0) {
     throw new Error('مقدار «' + label + '» در گزارش بلو معتبر نیست.');
   }
   return amount;
