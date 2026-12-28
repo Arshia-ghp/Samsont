@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Verify that the generated Android app exposes the Blu notification listener correctly."""
+"""Verify the Blu notification listener declaration in generated and packaged Android manifests."""
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
-import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -27,12 +27,8 @@ def verify_source_manifest(manifest_path: Path, gradle_path: Path) -> None:
         fail(f"app Gradle file not found: {gradle_path}")
 
     gradle = gradle_path.read_text(encoding="utf-8")
-    namespace_match = __import__("re").search(
-        r"\\bnamespace\\s+['\"]([^'\"]+)['\"]", gradle
-    )
-    application_id_match = __import__("re").search(
-        r"\\bapplicationId\\s+['\"]([^'\"]+)['\"]", gradle
-    )
+    namespace_match = re.search(r"\bnamespace\s+['\"]([^'\"]+)['\"]", gradle)
+    application_id_match = re.search(r"\bapplicationId\s+['\"]([^'\"]+)['\"]", gradle)
     if not namespace_match or namespace_match.group(1) != EXPECTED_APP_ID:
         fail("Android namespace does not match the listener's Java package ir.samsont.finance")
     if application_id_match and application_id_match.group(1) != EXPECTED_APP_ID:
@@ -49,17 +45,10 @@ def verify_source_manifest(manifest_path: Path, gradle_path: Path) -> None:
 
     matches = [
         item for item in app.findall("service")
-        if item.get(ANDROID_NS + "name") in {
-            EXPECTED_SERVICE,
-            EXPECTED_SERVICE_FQCN,
-        }
+        if item.get(ANDROID_NS + "name") in {EXPECTED_SERVICE, EXPECTED_SERVICE_FQCN}
     ]
     if len(matches) != 1:
-        fail(
-            "expected exactly one service declaration for "
-            + EXPECTED_SERVICE_FQCN
-            + f", found {len(matches)}"
-        )
+        fail(f"expected exactly one service declaration for {EXPECTED_SERVICE_FQCN}, found {len(matches)}")
 
     service = matches[0]
     if service.get(ANDROID_NS + "permission") != EXPECTED_PERMISSION:
@@ -96,34 +85,22 @@ def verify_packaged_apk(apk_path: Path, aapt_path: Path) -> None:
         fail("aapt could not read the packaged APK manifest: " + result.stderr[-1200:])
 
     manifest_dump = result.stdout
+    if EXPECTED_SERVICE_FQCN not in manifest_dump and EXPECTED_SERVICE not in manifest_dump:
+        fail("packaged APK is missing the Blu notification listener service")
     for marker, description in (
-        (EXPECTED_SERVICE_FQCN, "Blu notification listener service"),
         (EXPECTED_PERMISSION, "BIND_NOTIFICATION_LISTENER_SERVICE permission"),
         (EXPECTED_ACTION, "NotificationListenerService intent-filter action"),
     ):
         if marker not in manifest_dump:
             fail("packaged APK is missing " + description)
 
-    if "android:exported" not in manifest_dump or "0xffffffff" not in manifest_dump:
-        # The source manifest check above verifies exported=true; aapt output formats this
-        # attribute differently across build-tools releases, so do not reject on this alone.
-        print("Packaged manifest contains listener class, permission and intent action.")
-    else:
-        print("Packaged manifest contains listener class, permission and intent action.")
+    print("Packaged APK manifest OK: service, BIND permission and intent action are present.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--manifest",
-        type=Path,
-        default=Path("android/app/src/main/AndroidManifest.xml"),
-    )
-    parser.add_argument(
-        "--gradle",
-        type=Path,
-        default=Path("android/app/build.gradle"),
-    )
+    parser.add_argument("--manifest", type=Path, default=Path("android/app/src/main/AndroidManifest.xml"))
+    parser.add_argument("--gradle", type=Path, default=Path("android/app/build.gradle"))
     parser.add_argument("--apk", type=Path)
     parser.add_argument("--aapt", type=Path)
     args = parser.parse_args()
