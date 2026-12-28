@@ -32,6 +32,7 @@ export interface BluStatementRow {
   matchedNotificationId?: string;
   suggestedKind?: TransactionKind;
   suggestedCategoryId?: string;
+  possibleTransactionIds?: string[];
 }
 export type BluBankEventStatus = 'pending' | 'needs_review' | 'imported' | 'ignored';
 export interface BluBankEvent {
