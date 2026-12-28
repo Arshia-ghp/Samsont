@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { Transaction, Category, InvestmentAsset, InvestmentTrade, AppSettings, BluBankEvent } from '../domain/types';
+import type { Transaction, Category, InvestmentAsset, InvestmentTrade, AppSettings, BluBankEvent, BluStatementRow } from '../domain/types';
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS } from '../domain/defaults';
 import { tomanToRial } from '../lib/amount';
 
@@ -10,6 +10,7 @@ class SamsontDatabase extends Dexie {
   trades!: Table<InvestmentTrade, string>;
   settings!: Table<{ id: string; value: AppSettings }, string>;
   bankEvents!: Table<BluBankEvent, string>;
+  bankStatementRows!: Table<BluStatementRow, string>;
 
   constructor() {
     super('samsont-finance');
@@ -83,6 +84,17 @@ class SamsontDatabase extends Dexie {
       trades: 'id,assetId,date,side',
       settings: 'id',
       bankEvents: 'id,date,direction,status,amount,balance,sourcePackage',
+    });
+
+    // Version 5 stores audited rows from local Blu Excel statements separately from live notices.
+    this.version(5).stores({
+      transactions: 'id,date,kind,categoryId,source',
+      categories: 'id,name,active',
+      assets: 'id,name,kind',
+      trades: 'id,assetId,date,side',
+      settings: 'id',
+      bankEvents: 'id,date,direction,status,amount,balance,sourcePackage',
+      bankStatementRows: 'id,date,direction,amount,documentNumber,status,transactionId,matchedNotificationId',
     });
   }
 }
