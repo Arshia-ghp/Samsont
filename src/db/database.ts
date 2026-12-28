@@ -96,6 +96,19 @@ class SamsontDatabase extends Dexie {
       bankEvents: 'id,date,direction,status,amount,balance,sourcePackage',
       bankStatementRows: 'id,date,direction,amount,documentNumber,status,transactionId,matchedNotificationId',
     });
+
+    // Version 6 adds the missing receivedAt index required to sort the existing Blu inbox.
+    // Dexie builds this index for every existing bankEvents row during the version upgrade;
+    // no financial record or notification event is deleted or rewritten.
+    this.version(6).stores({
+      transactions: 'id,date,kind,categoryId,source',
+      categories: 'id,name,active',
+      assets: 'id,name,kind',
+      trades: 'id,assetId,date,side',
+      settings: 'id',
+      bankEvents: 'id,date,direction,status,amount,balance,sourcePackage,receivedAt',
+      bankStatementRows: 'id,date,direction,amount,documentNumber,status,transactionId,matchedNotificationId',
+    });
   }
 }
 
