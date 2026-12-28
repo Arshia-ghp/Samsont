@@ -181,6 +181,7 @@ function App(){
    const transactionsById=new Map<string,Transaction>((await db.transactions.toArray()).map(row=>[row.id,row] as [string,Transaction]));
    const matchResult=matchBluStatementNotifications(report.rows.filter(row=>!existingIds.has(row.id)),events);
    const matchByRow=new Map<string,string>(matchResult.matches.map(match=>[match.rowId,match.eventId] as [string,string]));
+   const ambiguousIds=new Set(matchResult.ambiguousRowIds);
    const importedAt=new Date().toISOString();
    const newStatementRows:BluStatementRow[]=[];
    const newTransactions:Transaction[]=[];
@@ -209,6 +210,12 @@ function App(){
     if(parsedRow.date<MIN_DATE){
      newStatementRows.push({...base,status:'out_of_range'});
      outOfRangeCount++;
+     continue;
+    }
+
+    if(ambiguousIds.has(parsedRow.id)){
+     newStatementRows.push({...base,status:'needs_review',reviewRequired:true});
+     needsReviewCount++;
      continue;
     }
 
