@@ -60,6 +60,31 @@ describe('backup validation and currency migration', () => {
     expect(parsed.settings.messagesEnabled).toBe(false);
   });
 
+  it('restores legacy backups with an empty Blu notification inbox', () => {
+    expect(parseBackup(validBackup()).bankEvents).toEqual([]);
+  });
+
+  it('validates and restores local Blu notification events in schema version 4', () => {
+    const event = {
+      id: 'blu-1', source: 'blu', sourcePackage: 'com.samanpr.blu',
+      direction: 'credit', amount: 120000, balance: 89251793,
+      jalaliDate: '1405/10/07', time: '11:44', date: '2026-12-28',
+      receivedAt: '2026-12-28T08:14:00.000Z', description: 'واریز پول', status: 'pending',
+    };
+    const backup = { ...validBackup(), schemaVersion: 4, currency: 'IRR', bankEvents: [event] };
+    expect(parseBackup(backup).bankEvents).toEqual([event]);
+  });
+
+  it('rejects bank events from packages other than Blu', () => {
+    const backup = { ...validBackup(), schemaVersion: 4, currency: 'IRR', bankEvents: [{
+      id: 'other-app', source: 'blu', sourcePackage: 'com.example.other',
+      direction: 'credit', amount: 1000, balance: null, jalaliDate: null, time: null,
+      date: '2026-12-28', receivedAt: '2026-12-28T08:14:00.000Z',
+      description: 'واریز پول', status: 'needs_review',
+    }] };
+    expect(() => parseBackup(backup)).toThrow('منبع اعلان بانکی');
+  });
+
   it('does not convert amounts in a version 3 Rial backup', () => {
     const backup = { ...validBackup(), schemaVersion: 3, currency: 'IRR' };
     const parsed = parseBackup(backup);
