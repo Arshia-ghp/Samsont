@@ -119,7 +119,7 @@ function App(){
  async function renameCategory(c:Category){const name=prompt('نام جدید دسته‌بندی',c.name)?.trim();if(!name||name===c.name)return;await db.categories.update(c.id,{name});setCategories(await db.categories.toArray());setToast('نام دسته‌بندی تغییر کرد');}
  async function toggleCategory(c:Category){await db.categories.update(c.id,{active:!c.active});setCategories(await db.categories.toArray());setToast(c.active?'دسته‌بندی غیرفعال شد':'دسته‌بندی فعال شد');}
  async function updateMarketPrice(a:InvestmentAsset){const p=parseGroupedAmount(marketPrice);if(!(p>0))return;await db.assets.update(a.id,{currentPrice:p});setAssets(await db.assets.toArray());setMarketPrice('');setToast('قیمت روز ذخیره شد');}
- async function exportBackup(){const data={format:'samsont-finance-backup',schemaVersion:3,currency:'IRR',exportedAt:new Date().toISOString(),transactions,categories,assets,trades,settings:{messagesEnabled,accountingMethod,paletteId,darkMode,currency:'IRR'}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});download(blob,`samsont-backup-${todayIso()}.json`);}
+ async function exportBackup(){const data={format:'samsont-finance-backup',schemaVersion:4,currency:'IRR',exportedAt:new Date().toISOString(),transactions,categories,assets,trades,bankEvents,settings:{messagesEnabled,accountingMethod,paletteId,darkMode,currency:'IRR'}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});download(blob,`samsont-backup-${todayIso()}.json`);}
  async function importBackup(e:ChangeEvent<HTMLInputElement>){
   const input=e.target,file=input.files?.[0];if(!file)return;
   try{
@@ -127,9 +127,9 @@ function App(){
    if(!confirm('اطلاعات فعلی این برنامه با داده‌های فایل پشتیبان جایگزین می‌شود. قبل از ادامه مطمئن شو که از اطلاعات فعلی نسخه پشتیبان داری. ادامه می‌دهی؟'))return;
    const current=await db.settings.get('main');
    const nextSettings:AppSettings={...DEFAULT_SETTINGS,...current?.value,...backup.settings,minDate:MIN_DATE,currency:'IRR'};
-   await db.transaction('rw',[db.transactions,db.categories,db.assets,db.trades,db.settings],async()=>{
-    await db.transactions.clear();await db.categories.clear();await db.assets.clear();await db.trades.clear();
-    await db.transactions.bulkAdd(backup.transactions);await db.categories.bulkAdd(backup.categories);await db.assets.bulkAdd(backup.assets);await db.trades.bulkAdd(backup.trades);
+   await db.transaction('rw',[db.transactions,db.categories,db.assets,db.trades,db.settings,db.bankEvents],async()=>{
+    await db.transactions.clear();await db.categories.clear();await db.assets.clear();await db.trades.clear();await db.bankEvents.clear();
+    await db.transactions.bulkAdd(backup.transactions);await db.categories.bulkAdd(backup.categories);await db.assets.bulkAdd(backup.assets);await db.trades.bulkAdd(backup.trades);if(backup.bankEvents.length)await db.bankEvents.bulkAdd(backup.bankEvents);
     await db.settings.put({id:'main',value:nextSettings});
    });
    await refresh();
