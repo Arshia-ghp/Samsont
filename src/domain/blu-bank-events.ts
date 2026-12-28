@@ -38,6 +38,7 @@ function normalizeJalaliDate(value: string | null): { label: string; iso: string
 }
 
 export function toBluBankEvent(notification: NativeBluNotification): BluBankEvent {
+  if (notification.sourcePackage !== 'com.samanpr.blu') throw new Error('اعلان از بستهٔ معتبر بلو دریافت نشده است.');
   const validDate = normalizeJalaliDate(notification.jalaliDate);
   const amount = typeof notification.amount === 'number'
     && Number.isSafeInteger(notification.amount)
@@ -49,7 +50,7 @@ export function toBluBankEvent(notification: NativeBluNotification): BluBankEven
     && notification.balance >= 0
     ? notification.balance
     : null;
-  const postedAt = Number.isFinite(notification.postedAt) ? notification.postedAt : Date.now();
+  const postedAt = Number.isFinite(notification.postedAt) && notification.postedAt > 0 && notification.postedAt <= 8.64e15 ? notification.postedAt : Date.now();
   const complete = amount !== null && validDate !== null && /^\d{2}:\d{2}$/.test(notification.time || '');
 
   return {
