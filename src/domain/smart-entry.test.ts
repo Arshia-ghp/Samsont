@@ -14,15 +14,27 @@ describe('smart transaction entry', () => {
     });
   });
 
-  it('reuses the last income source when the user omits it', () => {
-    expect(parseSmartEntry('290 هزار تومن درآمد', ['فروش اپ'], 'فروش اپ')).toEqual({
+  it('infers app sales for a first income-only entry when no history exists', () => {
+    expect(parseSmartEntry('۲۹۰ هزار تومان درآمد')).toEqual({
       kind: 'income', amount: 290_000, source: 'فروش اپ', sourceInferred: true
+    });
+  });
+
+  it('uses the last saved income source before the first-entry default', () => {
+    expect(parseSmartEntry('290 هزار تومن درآمد', ['فروش اپ'], 'مشاوره')).toEqual({
+      kind: 'income', amount: 290_000, source: 'مشاوره', sourceInferred: true
     });
   });
 
   it('matches a previously saved source without duplicating its spelling', () => {
     expect(parseSmartEntry('درآمد ۲۹۰۰۰۰ تومان بابت فروش اپ', ['فروش اپ'])).toEqual({
       kind: 'income', amount: 290_000, source: 'فروش اپ', sourceInferred: true
+    });
+  });
+
+  it('normalizes Gaam sales to the dedicated app-sales source', () => {
+    expect(parseSmartEntry('۲۹۰ هزار تومان درآمد از فروش گام')).toEqual({
+      kind: 'income', amount: 290_000, source: 'فروش اپ گام', sourceInferred: true
     });
   });
 
