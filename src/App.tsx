@@ -448,7 +448,32 @@ function App(){
  function applySmartEntry(){const mostRecentIncomeSource=source.trim()||[...transactions].filter(row=>row.kind==='income'&&row.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.source?.trim()||incomeSources[0]||'';const parsed=parseSmartEntry(smartText,incomeSources,mostRecentIncomeSource);if(!parsed){setToast('جمله را واضح‌تر بنویس؛ مثلاً ۲۹۰ هزار ریال درآمد از فروش اپ');return;}setKind(parsed.kind);setAmount(formatGroupedAmount(parsed.amount));setSource(parsed.source);setCounterparty('');setNote('');setSmartText('');setToast(parsed.sourceInferred&&parsed.kind==='income'?`درآمد ${money(parsed.amount)} با منبع «${parsed.source}» تشخیص داده شد`:`مبلغ و نوع تراکنش تشخیص داده شد؛ بررسی کن و ثبت را بزن`);}
  async function saveTransaction(e:FormEvent){e.preventDefault();const n=parseGroupedAmount(amount);if(!Number.isFinite(n)||n<=0){setToast('مبلغ معتبر وارد کن');return;}let transactionDate:string;try{const normalizedDate=dateText.replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString());const parts=normalizedDate.split('/').map(Number);if(parts.length!==3)throw new Error();transactionDate=toIsoFromJalali(parts[0],parts[1],parts[2]);}catch{setToast('تاریخ شمسی را به شکل ۱۴۰۵/۰۲/۱۹ وارد کن');return;}if(transactionDate<MIN_DATE){setToast('ثبت قبل از ۱۹ اردیبهشت ۱۴۰۵ مجاز نیست');return;}setDate(transactionDate);const row:Transaction={id:editing||id(),kind,amount:n,date:transactionDate,createdAt:new Date().toISOString(),categoryId:kind==='expense'?categoryId:undefined,source:kind==='expense'?undefined:(source.trim()||undefined),counterparty:kind==='deposit'?(counterparty.trim()||undefined):undefined,note:note.trim()||undefined};await db.transactions.put(row);setEditing(null);setAmount('');if(kind!=='income')setSource('');setCounterparty('');setNote('');setDate(todayIso());setDateText(toJalaliLabel(todayIso()));await refresh();if(messagesEnabled&&kind!=='transfer')setToast(randomMessage(kind==='expense'?'expense':kind==='deposit'?'deposit':'income'));else setToast('تراکنش ثبت شد');}
  async function editTransaction(t:Transaction){setEditing(t.id);setKind(t.kind);setAmount(formatGroupedAmount(t.amount));setDate(t.date);setDateText(toJalaliLabel(t.date));setCategoryId(t.categoryId||'food');setSource(t.source||'');setCounterparty(t.counterparty||'');setNote(t.note||'');setTab('home');window.scrollTo({top:0,behavior:'smooth'});}
- async function deleteTransaction(t:Transaction){if(!confirm('این تراکنش حذف شود؟'))return;await db.transactions.delete(t.id);await refresh();setToast('تراکنش حذف شد');}
+ async function deleteTransaction(t:Transaction){
+  if(!confirm('این تراکنش حذف شود؟'))return;
+  await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
+   await db.transactions.delete(t.id);
+   const relatedEvents=await db.bankEvents.toArray();
+   for(const event of relatedEvents){
+    if(event.transactionId===t.id)await db.bankEvents.update(event.id,{status:'pending',transactionId:undefined});
+   }
+   const linkedRows=await db.bankStatementRows.where('transactionId').equals(t.id).toArray();
+   for(const statementRow of linkedRows){
+    await db.bankStatementRows.update(statementRow.id,{
+     status:'needs_review',reviewRequired:true,transactionId:undefined,possibleTransactionIds:[],
+    });
+   }
+   const candidateRows=await db.bankStatementRows.toArray();
+   for(const statementRow of candidateRows){
+    if(statementRow.possibleTransactionIds?.includes(t.id)){
+     await db.bankStatementRows.update(statementRow.id,{
+      possibleTransactionIds:statementRow.possibleTransactionIds.filter(id=>id!==t.id),
+     });
+    }
+   }
+  });
+  await refresh();
+  setToast('تراکنش حذف شد؛ اعلان یا ردیف گزارش مرتبط دوباره برای بررسی باز شد.');
+ }
  async function addAsset(e:FormEvent){e.preventDefault();const name=assetName.trim();if(!name)return;if(assets.some(a=>a.name===name)){setToast('این نام دارایی قبلاً ثبت شده است');return;}const a={id:id(),name,kind:assetKind,unit:assetKind==='gold'?'گرم':assetUnit,currentPrice:0};await db.assets.add(a);setAssets(await db.assets.toArray());setAssetName('');setToast('دارایی اضافه شد');}
  function startRenameAsset(a:InvestmentAsset){setRenamingAsset(a.id);setAssetNameDraft(a.name);}
  async function saveAssetName(a:InvestmentAsset){const name=assetNameDraft.trim();if(!name){setToast('نام صندوق نمی‌تواند خالی باشد');return;}if(assets.some(other=>other.id!==a.id&&other.name.toLocaleLowerCase()===name.toLocaleLowerCase())){setToast('این نام برای دارایی دیگری ثبت شده است');return;}if(name!==a.name){await db.assets.update(a.id,{name});setAssets(await db.assets.toArray());setToast('نام صندوق / دارایی اصلاح شد');}setRenamingAsset(null);setAssetNameDraft('');}
