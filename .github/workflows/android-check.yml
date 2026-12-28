@@ -6,6 +6,21 @@ on:
     paths:
       - 'src/**'
       - 'public/**'
+      - 'native/**'
+      - 'index.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.ts'
+      - 'vite.config.ts'
+      - '.github/assets/**'
+      - '.github/scripts/**'
+      - '.github/workflows/android-check.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'native/**'
       - 'index.html'
       - 'package.json'
       - 'package-lock.json'
@@ -80,6 +95,9 @@ jobs:
 
       - name: Generate Android project
         run: npx cap add android
+
+      - name: Install native Blu notification listener
+        run: python .github/scripts/install_android_notification_listener.py
 
       - name: Sync bundled web assets
         run: npx cap sync android

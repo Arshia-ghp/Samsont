@@ -11,3 +11,21 @@ export interface InvestmentTrade {
 }
 export interface InvestmentAsset { id: string; name: string; symbol?: string; kind: 'stock'|'gold'|'other'; unit: string; currentPrice?: number }
 export interface AppSettings { messagesEnabled: boolean; accountingMethod: 'FIFO'|'AVERAGE'; minDate: string; currency: 'IRR'; paletteId: string; darkMode: boolean }
+
+export type BluBankEventDirection = 'credit' | 'debit';
+export type BluBankEventStatus = 'pending' | 'needs_review' | 'imported' | 'ignored';
+export interface BluBankEvent {
+  id: string;
+  source: 'blu';
+  sourcePackage: string;
+  direction: BluBankEventDirection;
+  amount: number | null;
+  balance: number | null;
+  jalaliDate: string | null;
+  time: string | null;
+  date: string;
+  receivedAt: string;
+  description: string;
+  status: BluBankEventStatus;
+  transactionId?: string;
+}
