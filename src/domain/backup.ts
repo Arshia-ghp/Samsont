@@ -212,10 +212,10 @@ function parseBankStatementRow(value: unknown, index: number): BluStatementRow {
   if (Number.isNaN(Date.parse(importedAt))) throw new Error('زمان ورود ردیف گزارش بانکی معتبر نیست.');
   if (typeof value.reviewRequired !== 'boolean') throw new Error('وضعیت بررسی ردیف گزارش بانکی معتبر نیست.');
   if (typeof value.description !== 'string') throw new Error('شرح ردیف گزارش بانکی معتبر نیست.');
-  if (typeof value.time !== 'string' || !/^\\d{2}:\\d{2}:\\d{2}$/.test(value.time)) {
+  if (typeof value.time !== 'string' || !/^\d{2}:\d{2}:\d{2}$/.test(value.time)) {
     throw new Error('ساعت ردیف گزارش بانکی معتبر نیست.');
   }
-  if (typeof value.jalaliDate !== 'string' || !/^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(value.jalaliDate)) {
+  if (typeof value.jalaliDate !== 'string' || !/^\d{4}\/\d{2}\/\d{2}$/.test(value.jalaliDate)) {
     throw new Error('تاریخ شمسی ردیف گزارش بانکی معتبر نیست.');
   }
   const suggestedKind = value.suggestedKind;
