@@ -61,7 +61,7 @@ public class BluNotificationsPlugin extends Plugin {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 // Android 11+: open the page for Samsont's listener directly where supported.
                 intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
-                intent.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component);
+                intent.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString());
             } else {
                 intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
             }
