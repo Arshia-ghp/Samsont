@@ -61,7 +61,7 @@ def register_plugin() -> None:
             1,
         )
     if "registerPlugin(BluNotificationsPlugin.class)" not in content:
-        pattern = r"(public\\s+class\\s+MainActivity\\s+extends\\s+BridgeActivity\\s*\\{)"
+        pattern = r"(public\s+class\s+MainActivity\s+extends\s+BridgeActivity\s*\{)"
         replacement = (
             r"\1\n"
             "    @Override\n"
