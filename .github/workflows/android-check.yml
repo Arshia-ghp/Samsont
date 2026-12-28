@@ -102,6 +102,9 @@ jobs:
       - name: Sync bundled web assets
         run: npx cap sync android
 
+      - name: Verify NotificationListenerService manifest declaration
+        run: python .github/scripts/verify_android_notification_listener.py
+
       - name: Generate Android launcher icons
         run: |
           "$RUNNER_TEMP/icon-venv/bin/python" .github/scripts/generate_android_icons.py --android-res android/app/src/main/res
@@ -127,6 +130,12 @@ jobs:
       - name: Build debug and unsigned release APKs for native verification
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug assembleRelease
+
+      - name: Verify notification listener in the packaged APK
+        run: |
+          python .github/scripts/verify_android_notification_listener.py \
+            --apk android/app/build/outputs/apk/debug/app-debug.apk \
+            --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt"
 
       - name: Test APK v3 signing-key rotation and installed-data capability
         env:

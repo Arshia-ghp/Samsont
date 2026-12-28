@@ -70,6 +70,9 @@ jobs:
       - name: Sync bundled web assets
         run: npx cap sync android
 
+      - name: Verify NotificationListenerService manifest declaration
+        run: python .github/scripts/verify_android_notification_listener.py
+
       - name: Generate Android launcher icons
         run: |
           "$RUNNER_TEMP/icon-venv/bin/python" .github/scripts/generate_android_icons.py --android-res android/app/src/main/res
@@ -208,6 +211,12 @@ jobs:
           cp "$RUNNER_TEMP/samsont-lineage-report.txt" release/Samsont-signing-lineage.txt
           cp "$RUNNER_TEMP/samsont-apk-signature-report.txt" release/Samsont-apk-signature.txt
           cp "$RUNNER_TEMP/samsont-apk-legacy-signature-report.txt" release/Samsont-apk-legacy-signature.txt
+
+      - name: Verify notification listener in the signed release APK
+        run: |
+          python .github/scripts/verify_android_notification_listener.py \
+            --apk release/Samsont.apk \
+            --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt"
 
       - name: Prepare release metadata
         id: release-metadata

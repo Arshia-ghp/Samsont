@@ -106,3 +106,10 @@ body{background:radial-gradient(ellipse at 75% -20%,var(--primary-soft) 0,transp
 .kind-switch button{min-width:0}
 
 .startup-error{max-width:min(420px,calc(100vw - 40px));line-height:2;text-align:center;margin:10px 0 18px}
+
+.blu-permission-guide{margin-top:16px;padding:15px;border:1px solid var(--line);border-radius:14px;background:var(--panel2);display:grid;gap:14px}
+.blu-guide-step{padding-bottom:12px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.blu-guide-step:last-of-type{padding-bottom:0;border-bottom:0}
+.blu-guide-step>b{font-size:12px;color:var(--text)}
+.blu-guide-step>p{margin:0;color:var(--muted);font-size:11px;line-height:2}
+.blu-permission-guide .hint{line-height:2}
