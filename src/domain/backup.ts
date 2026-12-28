@@ -5,6 +5,7 @@ import type {
   InvestmentAsset,
   InvestmentTrade,
   Transaction,
+  BluBankEvent,
 } from './types';
 
 export interface ParsedBackup {
@@ -12,6 +13,7 @@ export interface ParsedBackup {
   categories: Category[];
   assets: InvestmentAsset[];
   trades: InvestmentTrade[];
+  bankEvents: BluBankEvent[];
   settings: Partial<AppSettings>;
 }
 
@@ -148,6 +150,42 @@ function parseTrade(value: unknown, index: number): InvestmentTrade {
   };
 }
 
+function parseBankEvent(value: unknown, index: number): BluBankEvent {
+  if (!isRecord(value)) throw new Error(`اعلان بانکی شماره ${index + 1} معتبر نیست.`);
+  const direction = value.direction;
+  if (direction !== 'credit' && direction !== 'debit') throw new Error(`جهت اعلان بانکی شماره ${index + 1} معتبر نیست.`);
+  const status = value.status;
+  if (!['pending', 'needs_review', 'imported', 'ignored'].includes(String(status))) throw new Error(`وضعیت اعلان بانکی شماره ${index + 1} معتبر نیست.`);
+  if (value.source !== 'blu' || value.sourcePackage !== 'com.samanpr.blu') throw new Error(`منبع اعلان بانکی شماره ${index + 1} معتبر نیست.`);
+  const nullableMoney = (raw: unknown, label: string, minimum: number): number | null => {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < minimum) throw new Error(`مقدار «${label}» در اعلان بانکی معتبر نیست.`);
+    return raw;
+  };
+  const receivedAt = requiredString(value.receivedAt, 'زمان دریافت اعلان');
+  if (Number.isNaN(Date.parse(receivedAt))) throw new Error('زمان دریافت اعلان بانکی معتبر نیست.');
+  const nullableText = (raw: unknown, label: string): string | null => {
+    if (raw === null || raw === undefined || raw === '') return null;
+    if (typeof raw !== 'string') throw new Error(`فیلد «${label}» در اعلان بانکی معتبر نیست.`);
+    return raw;
+  };
+  return {
+    id: requiredString(value.id, 'شناسه اعلان بانکی'),
+    source: 'blu',
+    sourcePackage: 'com.samanpr.blu',
+    direction,
+    amount: nullableMoney(value.amount, 'مبلغ اعلان', 1),
+    balance: nullableMoney(value.balance, 'موجودی اعلان', 0),
+    jalaliDate: nullableText(value.jalaliDate, 'تاریخ شمسی اعلان'),
+    time: nullableText(value.time, 'ساعت اعلان'),
+    date: validDate(value.date, 'اعلان بانکی'),
+    receivedAt,
+    description: requiredString(value.description, 'شرح اعلان بانکی'),
+    status: status as BluBankEvent['status'],
+    ...(typeof value.transactionId === 'string' ? { transactionId: value.transactionId } : {}),
+  };
+}
+
 function parseSettings(value: unknown): Partial<AppSettings> {
   if (value === undefined || value === null) return {};
   if (!isRecord(value)) throw new Error('بخش تنظیمات فایل پشتیبان معتبر نیست.');
@@ -192,7 +230,7 @@ export function parseBackup(value: unknown): ParsedBackup {
     typeof schemaVersion !== 'number' ||
     !Number.isSafeInteger(schemaVersion) ||
     schemaVersion < 1 ||
-    schemaVersion > 3
+    schemaVersion > 4
   ) {
     throw new Error('نسخه ساختار فایل پشتیبان پشتیبانی نمی‌شود.');
   }
@@ -230,16 +268,22 @@ export function parseBackup(value: unknown): ParsedBackup {
       }))
     : parsedTrades;
 
+  const bankEvents = value.bankEvents === undefined && schemaVersion <= 3
+    ? []
+    : assertArray(value.bankEvents, 'اعلان‌های بانکی').map(parseBankEvent);
+
   assertUniqueIds(transactions, 'تراکنش‌ها');
   assertUniqueIds(categories, 'دسته‌بندی‌ها');
   assertUniqueIds(assets, 'دارایی‌ها');
   assertUniqueIds(trades, 'معاملات');
+  assertUniqueIds(bankEvents, 'اعلان‌های بانکی');
 
   return {
     transactions,
     categories,
     assets,
     trades,
+    bankEvents,
     settings: parseSettings(value.settings),
   };
 }
