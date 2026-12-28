@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatGroupedAmount, parseGroupedAmount, parseOptionalGroupedAmount } from './amount';
+import { formatGroupedAmount, parseGroupedAmount, parseOptionalGroupedAmount, tomanToRial } from './amount';
 
 describe('grouped currency input', () => {
   it('groups Latin digits in thousands', () => {
@@ -33,4 +33,11 @@ describe('grouped currency input', () => {
     expect(parseOptionalGroupedAmount('۰')).toBe(0);
     expect(parseOptionalGroupedAmount('12,500')).toBe(12500);
   });
+  it('converts legacy whole-Toman values to Rial without rounding', () => {
+    expect(tomanToRial(290000)).toBe(2900000);
+    expect(tomanToRial(0)).toBe(0);
+    expect(() => tomanToRial(1.5)).toThrow();
+    expect(() => tomanToRial(Number.MAX_SAFE_INTEGER)).toThrow();
+  });
+
 });
