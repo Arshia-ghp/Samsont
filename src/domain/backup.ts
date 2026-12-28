@@ -234,7 +234,11 @@ function parseBankStatementRow(value: unknown, index: number): BluStatementRow {
     transactionType: nullableText(value.transactionType, 'نوع تراکنش'),
     description: value.description,
     direction,
-    amount: finiteNumber(value.amount, 'مبلغ ردیف گزارش بانکی', 1),
+    amount: (() => {
+      const amount = finiteNumber(value.amount, 'مبلغ ردیف گزارش بانکی', 1);
+      if (!Number.isSafeInteger(amount)) throw new Error('مبلغ ردیف گزارش بانکی باید عدد صحیح امن باشد.');
+      return amount;
+    })(),
     balance: nullableMoney(value.balance, 'مانده ردیف گزارش بانکی', 0),
     jalaliDate: value.jalaliDate,
     time: value.time,
