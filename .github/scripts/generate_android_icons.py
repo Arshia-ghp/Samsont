@@ -1,44 +1,117 @@
 #!/usr/bin/env python3
-"""Generate all Samsont brand assets from the original teal-and-gold finance mark."""
+"""Generate all Samsont brand assets from the transparent mark derived from public/."""
 from pathlib import Path
 import argparse
-import base64
-import hashlib
-import io
-from PIL import Image, ImageDraw
+import math
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
-ENCODED_SOURCE = ROOT / ".github/assets/brand-mark-256-q70.webp.b64"
-EXPECTED_SOURCE_SHA256 = "5f46291274ef4d61c1d656d66f1c2fcbb213d239a74142669854a0a9d19a3227"
-SOURCE = ROOT / "public/brand-master.webp"
 PUBLIC = ROOT / "public"
+USER_LOGO = PUBLIC / "Gemini_Generated_Image_da163e783ce1beff.png"
+SOURCE = PUBLIC / "brand-master.webp"
 BACKGROUND = (18, 16, 12, 255)
 DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 
 
+def smoothstep(value: float, lower: float, upper: float) -> int:
+    """Map a measured color difference to a soft 0..255 alpha value."""
+    t = max(0.0, min(1.0, (value - lower) / (upper - lower)))
+    return round((t * t * (3 - 2 * t)) * 255)
+
+
+def estimate_background(image: Image.Image) -> tuple[int, int, int]:
+    """Estimate the paper-like background from a narrow border around the source."""
+    width, height = image.size
+    border = max(8, round(min(width, height) * 0.035))
+    step = max(1, min(width, height) // 256)
+    pixels = image.load()
+    samples = []
+    for y in range(0, height, step):
+        for x in range(0, width, step):
+            if x < border or x >= width - border or y < border or y >= height - border:
+                samples.append(pixels[x, y])
+    if not samples:
+        raise ValueError("Could not estimate the logo image background")
+    return tuple(
+        sorted(pixel[channel] for pixel in samples)[len(samples) // 2]
+        for channel in range(3)
+    )
+
+
+def isolate_logo(source: Image.Image) -> Image.Image:
+    """Remove the low-chroma textured backdrop while retaining gold and teal artwork."""
+    rgb = source.convert("RGB")
+    width, height = rgb.size
+    background = estimate_background(rgb)
+    rgb_pixels = rgb.load()
+    hsv_pixels = rgb.convert("HSV").load()
+    alpha = Image.new("L", (width, height), 0)
+    alpha_pixels = alpha.load()
+
+    for y in range(height):
+        for x in range(width):
+            red, green, blue = rgb_pixels[x, y]
+            saturation, value = hsv_pixels[x, y][1], hsv_pixels[x, y][2]
+            distance = math.sqrt(
+                (red - background[0]) ** 2
+                + (green - background[1]) ** 2
+                + (blue - background[2]) ** 2
+            )
+            color_alpha = smoothstep(distance, 50, 96)
+            saturation_alpha = smoothstep(saturation, 30, 78)
+            opacity = max(color_alpha, saturation_alpha)
+
+            # Suppress neutral shadows and paper texture; dark teal/gold remains chromatic.
+            if saturation < 46 and value < 138:
+                opacity = 0
+            if distance < 34 and saturation < 56:
+                opacity = 0
+            alpha_pixels[x, y] = 0 if opacity < 18 else opacity
+
+    # A slight edge blur removes jagged cut-outs without creating a visible glow.
+    alpha = alpha.filter(ImageFilter.GaussianBlur(radius=0.45))
+    visible = alpha.point(lambda value: 255 if value > 80 else 0)
+    bounds = visible.getbbox()
+    if bounds is None:
+        raise ValueError("Background removal left no visible Samsont logo")
+
+    artwork = rgb.convert("RGBA")
+    artwork.putalpha(alpha)
+    artwork = artwork.crop(bounds)
+
+    side = max(artwork.width, artwork.height)
+    padding = max(16, round(side * 0.10))
+    canvas_side = side + padding * 2
+    canvas = Image.new("RGBA", (canvas_side, canvas_side), (0, 0, 0, 0))
+    canvas.alpha_composite(
+        artwork,
+        ((canvas_side - artwork.width) // 2, (canvas_side - artwork.height) // 2),
+    )
+    return canvas.resize((256, 256), Image.Resampling.LANCZOS)
+
+
 def materialize_source() -> None:
-    """Restore the exact transparent brand mark from its checked-in text-safe source."""
-    if not ENCODED_SOURCE.is_file():
-        raise SystemExit(f"Missing canonical Samsont finance mark: {ENCODED_SOURCE}")
+    """Create the canonical transparent WebP from the logo placed in public/."""
+    if not USER_LOGO.is_file():
+        raise SystemExit(f"Missing Samsont logo source: {USER_LOGO}")
     try:
-        encoded = ENCODED_SOURCE.read_text(encoding="ascii").strip()
-        raw = base64.b64decode(encoded, validate=True)
-        actual_hash = hashlib.sha256(raw).hexdigest()
-        if actual_hash != EXPECTED_SOURCE_SHA256:
-            raise ValueError(f"Brand source checksum mismatch: {actual_hash}")
-        with Image.open(io.BytesIO(raw)) as image:
+        with Image.open(USER_LOGO) as image:
             image.verify()
-        with Image.open(io.BytesIO(raw)) as image:
-            if image.format != "WEBP" or image.size != (256, 256):
-                raise ValueError(f"Expected a 256x256 WebP, got {image.format} {image.size}")
-            rgba = image.convert("RGBA")
-            alpha_extrema = rgba.getchannel("A").getextrema()
-            if alpha_extrema[0] != 0 or alpha_extrema[1] == 0:
-                raise ValueError("The original finance mark must preserve transparent outer pixels")
+        with Image.open(USER_LOGO) as image:
+            if image.width < 512 or image.height < 512:
+                raise ValueError(f"Logo source is too small: {image.size}; at least 512x512 is required")
+            canonical = isolate_logo(image)
+        alpha = canonical.getchannel("A")
+        if alpha.getbbox() is None or alpha.getextrema()[0] != 0 or alpha.getextrema()[1] == 0:
+            raise ValueError("Processed logo must contain visible artwork and transparent outer pixels")
+        for point in ((0, 0), (255, 0), (0, 255), (255, 255)):
+            if alpha.getpixel(point) != 0:
+                raise ValueError("Processed logo must have transparent outer corners")
         SOURCE.parent.mkdir(parents=True, exist_ok=True)
-        SOURCE.write_bytes(raw)
+        canonical.save(SOURCE, format="WEBP", lossless=True, method=6)
+        print(f"Prepared transparent brand source from {USER_LOGO.name}")
     except Exception as error:
-        raise SystemExit(f"Could not restore the canonical Samsont finance mark: {error}") from error
+        raise SystemExit(f"Could not prepare the Samsont logo: {error}") from error
 
 
 def load_source(size: int = 512) -> Image.Image:
@@ -100,7 +173,7 @@ def generate_pwa_icons() -> None:
     make_square_icon(192).save(PUBLIC / "icon-192.png", optimize=True)
     make_square_icon(512).save(PUBLIC / "icon-512.png", optimize=True)
     make_maskable_icon(512).save(PUBLIC / "icon-512-maskable.png", optimize=True)
-    print("Generated the original Samsont finance mark for the app, favicon and PWA icons.")
+    print("Generated app logo, favicon and PWA icons from the public/ brand source.")
 
 
 def generate_android_icons(target: Path) -> None:
