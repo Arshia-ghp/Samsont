@@ -39,15 +39,38 @@ def estimate_background(image: Image.Image) -> tuple[int, int, int]:
 
 
 def isolate_logo(source: Image.Image) -> Image.Image:
-    """Remove the low-chroma textured backdrop while retaining gold and teal artwork."""
+    """Remove the textured beige backdrop and retain the centered gold/teal mark."""
     rgb = source.convert("RGB")
+    original_width, original_height = rgb.size
+
+    # The artwork is deliberately centered; discard distant background noise before
+    # segmentation while leaving a generous margin around the full emblem.
+    rgb = rgb.crop((
+        round(original_width * 0.15),
+        round(original_height * 0.04),
+        round(original_width * 0.85),
+        round(original_height * 0.96),
+    ))
     width, height = rgb.size
     background = estimate_background(rgb)
     rgb_pixels = rgb.load()
-    hsv_pixels = rgb.convert("HSV").load()
+    hsv = rgb.convert("HSV")
+    hsv_pixels = hsv.load()
+
+    # Adapt the chroma cutoff to the paper texture measured at the crop border.
+    border = max(4, round(min(width, height) * 0.035))
+    step = max(1, min(width, height) // 256)
+    border_saturation = []
+    for y in range(0, height, step):
+        for x in range(0, width, step):
+            if x < border or x >= width - border or y < border or y >= height - border:
+                border_saturation.append(hsv_pixels[x, y][1])
+    border_saturation.sort()
+    p95 = border_saturation[min(len(border_saturation) - 1, round((len(border_saturation) - 1) * 0.95))]
+    saturation_cutoff = max(36, min(68, p95 + 18))
+
     alpha = Image.new("L", (width, height), 0)
     alpha_pixels = alpha.load()
-
     for y in range(height):
         for x in range(width):
             red, green, blue = rgb_pixels[x, y]
@@ -57,20 +80,22 @@ def isolate_logo(source: Image.Image) -> Image.Image:
                 + (green - background[1]) ** 2
                 + (blue - background[2]) ** 2
             )
-            color_alpha = smoothstep(distance, 50, 96)
-            saturation_alpha = smoothstep(saturation, 30, 78)
-            opacity = max(color_alpha, saturation_alpha)
 
-            # Suppress neutral shadows and paper texture; dark teal/gold remains chromatic.
-            if saturation < 46 and value < 138:
-                opacity = 0
-            if distance < 34 and saturation < 56:
-                opacity = 0
-            alpha_pixels[x, y] = 0 if opacity < 18 else opacity
+            # Saturated teal and gold form the main mask. Color distance is used only
+            # to recover very bright metallic highlights, not ordinary paper texture.
+            saturation_alpha = smoothstep(saturation, saturation_cutoff, saturation_cutoff + 38)
+            highlight_alpha = smoothstep(distance, 100, 150) if value > 205 else 0
+            opacity = max(saturation_alpha, highlight_alpha)
 
-    # A slight edge blur removes jagged cut-outs without creating a visible glow.
-    alpha = alpha.filter(ImageFilter.GaussianBlur(radius=0.45))
-    visible = alpha.point(lambda value: 255 if value > 80 else 0)
+            # Remove low-chroma dark shadows and paper texture around the floating mark.
+            if saturation < saturation_cutoff + 26 and value < 165:
+                opacity = 0
+            if distance < 38 and saturation < saturation_cutoff + 8:
+                opacity = 0
+            alpha_pixels[x, y] = 0 if opacity < 24 else opacity
+
+    alpha = alpha.filter(ImageFilter.GaussianBlur(radius=0.38))
+    visible = alpha.point(lambda value: 255 if value > 96 else 0)
     bounds = visible.getbbox()
     if bounds is None:
         raise ValueError("Background removal left no visible Samsont logo")
