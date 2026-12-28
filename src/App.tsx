@@ -75,13 +75,43 @@ function App(){
     const response=await BluNotifications.getPendingNotifications();
     const mapped=response.items.map(toBluBankEvent);
     if(mapped.length){
-     await db.transaction('rw',db.bankEvents,async()=>{
-      for(const event of mapped){
+     const uniqueMapped=[...new Map(mapped.map(event=>[event.id,event])).values()];
+     const existingRows=await db.bankEvents.bulkGet(uniqueMapped.map(event=>event.id));
+     const newEvents=uniqueMapped.filter((event,index)=>!existingRows[index]);
+     const statementRows=await db.bankStatementRows.toArray();
+     const unmatchedStatementRows=statementRows.filter(row=>!row.matchedNotificationId);
+     const reconciliation=matchBluStatementNotifications(unmatchedStatementRows,newEvents);
+     const eventToRow=new Map<string,string>(reconciliation.matches.map(match=>[match.eventId,match.rowId] as [string,string]));
+     await db.transaction('rw',[db.bankEvents,db.bankStatementRows,db.transactions],async()=>{
+      for(const event of newEvents){
        const existing=await db.bankEvents.get(event.id);
-       if(!existing)await db.bankEvents.add(event);
+       if(existing)continue;
+       const rowId=eventToRow.get(event.id);
+       const statementRow=rowId?await db.bankStatementRows.get(rowId):undefined;
+       if(!statementRow){
+        await db.bankEvents.add(event);
+        continue;
+       }
+       if(statementRow.status==='ignored'||statementRow.status==='out_of_range'){
+        await db.bankEvents.add({...event,status:'ignored'});
+        await db.bankStatementRows.update(statementRow.id,{matchedNotificationId:event.id});
+        continue;
+       }
+       if(statementRow.transactionId&&(statementRow.status==='imported'||statementRow.status==='matched')){
+        const linkedTransaction=await db.transactions.get(statementRow.transactionId);
+        if(linkedTransaction){
+         await db.bankEvents.add({...event,status:'imported',transactionId:linkedTransaction.id});
+         await db.bankStatementRows.update(statementRow.id,{matchedNotificationId:event.id});
+         continue;
+        }
+       }
+       // Keep both records linked in review when the statement row has not yet been classified.
+       // Reviewing either side later updates the other side and creates only one ledger entry.
+       await db.bankEvents.add(event);
+       await db.bankStatementRows.update(statementRow.id,{matchedNotificationId:event.id});
       }
      });
-     await BluNotifications.acknowledgeNotifications({ids:mapped.map(event=>event.id)});
+     await BluNotifications.acknowledgeNotifications({ids:uniqueMapped.map(event=>event.id)});
     }
    }
    setBankEvents(await db.bankEvents.orderBy('receivedAt').reverse().toArray());
