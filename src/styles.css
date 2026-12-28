@@ -104,3 +104,5 @@ body{background:radial-gradient(ellipse at 75% -20%,var(--primary-soft) 0,transp
 .transaction-icon.transfer{background:var(--primary-soft)!important;color:var(--primary)!important}
 
 .kind-switch button{min-width:0}
+
+.startup-error{max-width:min(420px,calc(100vw - 40px));line-height:2;text-align:center;margin:10px 0 18px}

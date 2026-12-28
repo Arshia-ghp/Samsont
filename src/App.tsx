@@ -44,12 +44,59 @@ function luminance(hex:string){const n=Number.parseInt(hex.replace('#',''),16);c
 function readableText(hex:string){const l=luminance(hex),dark='#17231D';const darkContrast=(l+0.05)/(luminance(dark)+0.05),lightContrast=1.05/(l+0.05);return darkContrast>=lightContrast?dark:'#FFFFFF';}
 function hexWithAlpha(hex:string,alpha:number){const n=Number.parseInt(hex.replace('#',''),16);return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+alpha+')';}
 function App(){
+ const [startupError,setStartupError]=useState('');
  const [ready,setReady]=useState(false),[tab,setTab]=useState<Tab>('home'),[transactions,setTransactions]=useState<Transaction[]>([]),[categories,setCategories]=useState<Category[]>([]),[assets,setAssets]=useState<InvestmentAsset[]>([]),[trades,setTrades]=useState<InvestmentTrade[]>([]),[bankEvents,setBankEvents]=useState<BluBankEvent[]>([]),[bankStatementRows,setBankStatementRows]=useState<BluStatementRow[]>([]),[bluAccess,setBluAccess]=useState<boolean|null>(null);
  const [period,setPeriod]=useState<Period>('month'),[toast,setToast]=useState(''),[search,setSearch]=useState(''),[kind,setKind]=useState<TransactionKind>('expense'),[amount,setAmount]=useState(''),[date,setDate]=useState(todayIso()),[dateText,setDateText]=useState(toJalaliLabel(todayIso())),[categoryId,setCategoryId]=useState('food'),[source,setSource]=useState(''),[counterparty,setCounterparty]=useState(''),[note,setNote]=useState(''),[newCategoryName,setNewCategoryName]=useState(''),[messagesEnabled,setMessagesEnabled]=useState(true),[accountingMethod,setAccountingMethod]=useState<'FIFO'|'AVERAGE'>('FIFO'),[paletteId,setPaletteId]=useState('forest'),[darkMode,setDarkMode]=useState(true),[editing,setEditing]=useState<string|null>(null),[smartText,setSmartText]=useState('');
  const [assetName,setAssetName]=useState(''),[assetKind,setAssetKind]=useState<'stock'|'gold'|'other'>('stock'),[assetUnit,setAssetUnit]=useState('واحد'),[assetId,setAssetId]=useState(''),[renamingAsset,setRenamingAsset]=useState<string|null>(null),[assetNameDraft,setAssetNameDraft]=useState(''),[tradeSide,setTradeSide]=useState<'buy'|'sell'>('buy'),[tradeQty,setTradeQty]=useState(''),[tradePrice,setTradePrice]=useState(''),[tradeFee,setTradeFee]=useState('0'),[tradeTax,setTradeTax]=useState('0'),[tradeDateText,setTradeDateText]=useState(toJalaliLabel(todayIso())),[marketPrice,setMarketPrice]=useState('');
  const [statementPreview,setStatementPreview]=useState<StatementPreview|null>(null),[statementBusy,setStatementBusy]=useState(false);
  const bluSyncLock=useRef(false);
- useEffect(()=>{(async()=>{await initializeDatabase();const [t,c,as,tr,s,be,bsr]=await Promise.all([db.transactions.orderBy('date').reverse().toArray(),db.categories.toArray(),db.assets.toArray(),db.trades.toArray(),db.settings.get('main'),db.bankEvents.orderBy('receivedAt').reverse().toArray(),db.bankStatementRows.orderBy('date').reverse().toArray()]);setTransactions(t);setSource([...t].filter(row=>row.kind==='income'&&row.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.source||'');setCategories(c);setAssets(as);setTrades(tr);setBankEvents(be);setBankStatementRows(bsr);setMessagesEnabled(s?.value.messagesEnabled??true);setAccountingMethod(s?.value.accountingMethod==='AVERAGE'?'AVERAGE':'FIFO');const savedPalette=s?.value.paletteId;setPaletteId(savedPalette&&PALETTES.some(p=>p.id===savedPalette)?savedPalette:'forest');setDarkMode(s?.value.darkMode??true);await syncBluNotifications(false);setReady(true);})();},[]);
+ useEffect(()=>{
+  let active=true;
+  const startupTimer=window.setTimeout(()=>{
+   if(active)setStartupError('راه‌اندازی پایگاه داده بیش از ۱۵ ثانیه طول کشیده است. برنامه را دوباره بارگذاری کن؛ اطلاعات ذخیره‌شده پاک نمی‌شوند.');
+  },15000);
+  (async()=>{
+   try{
+    await initializeDatabase();
+    const [t,c,as,tr,s,be,bsr]=await Promise.all([
+     db.transactions.orderBy('date').reverse().toArray(),
+     db.categories.toArray(),
+     db.assets.toArray(),
+     db.trades.toArray(),
+     db.settings.get('main'),
+     db.bankEvents.orderBy('receivedAt').reverse().toArray(),
+     db.bankStatementRows.orderBy('date').reverse().toArray()
+    ]);
+    if(!active)return;
+    setTransactions(t);
+    setSource([...t].filter(row=>row.kind==='income'&&row.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.source||'');
+    setCategories(c);
+    setAssets(as);
+    setTrades(tr);
+    setBankEvents(be);
+    setBankStatementRows(bsr);
+    setMessagesEnabled(s?.value.messagesEnabled??true);
+    setAccountingMethod(s?.value.accountingMethod==='AVERAGE'?'AVERAGE':'FIFO');
+    const savedPalette=s?.value.paletteId;
+    setPaletteId(savedPalette&&PALETTES.some(p=>p.id===savedPalette)?savedPalette:'forest');
+    setDarkMode(s?.value.darkMode??true);
+    setStartupError('');
+    setReady(true);
+    // Notification access is optional and must never block the financial workspace from opening.
+    void syncBluNotifications(false);
+   }catch(error){
+    if(!active)return;
+    const detail=error instanceof Error?error.message:'خطای ناشناخته';
+    setStartupError('بازکردن اطلاعات محلی سامسونت ناموفق بود. اطلاعات حذف نشده‌اند. جزئیات: '+detail.slice(0,180));
+   }finally{
+    window.clearTimeout(startupTimer);
+   }
+  })();
+  return()=>{
+   active=false;
+   window.clearTimeout(startupTimer);
+  };
+ },[]);
  useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),5200);return()=>clearTimeout(t);},[toast]);
  useEffect(()=>{
   if(!ready||!Capacitor.isNativePlatform())return;
@@ -539,7 +586,7 @@ function App(){
   }
  }
  async function requestSupport(){
-  const message='سلام، برای استفاده از برنامه سامسونت به پشتیبانی نیاز دارم.\nنسخه برنامه: ۰.۱.۸\nلطفاً راهنمایی‌ام کنید.';
+  const message='سلام، برای استفاده از برنامه سامسونت به پشتیبانی نیاز دارم.\nنسخه برنامه: ۰.۱.۱۰\nلطفاً راهنمایی‌ام کنید.';
   try{
    if(Capacitor.isNativePlatform()){
     await Share.share({title:'درخواست پشتیبانی سامسونت',text:message,dialogTitle:'ارسال درخواست پشتیبانی'});
@@ -560,7 +607,7 @@ function App(){
    setToast('بازکردن اشتراک‌گذاری پشتیبانی ناموفق بود');
   }
  }
- if(!ready)return <div className="loading"><div className="brand-mark"><img src="./logo-transparent.png" alt=""/></div><h2>سامسونت</h2><p>در حال آماده‌سازی فضای مالی تو…</p></div>;
+ if(!ready)return <div className="loading"><div className="brand-mark"><img src="./logo-transparent.png" alt=""/></div><h2>سامسونت</h2>{startupError?<><p className="startup-error">{startupError}</p><button className="primary-btn" type="button" onClick={()=>window.location.reload()}>تلاش دوباره</button><small className="hint">برنامه را حذف نکن و داده‌های آن را پاک نکن.</small></>:<p>در حال آماده‌سازی فضای مالی تو…</p>}</div>;
  const visibleTransactions=transactions.filter(t=>`${t.source||''} ${t.counterparty||''} ${t.note||''} ${categories.find(c=>c.id===t.categoryId)?.name||''}`.toLowerCase().includes(search.toLowerCase()));
  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><img src="./logo-transparent.png" alt=""/></div><div><b>سامسونت</b><small>دفتر مالی شخصی</small></div></div><div className="side-label">فضای مالی</div><button className={tab==='home'?'nav active':'nav'} onClick={()=>setTab('home')}><LayoutDashboard/> ثبت روزانه</button><button className={tab==='history'?'nav active':'nav'} onClick={()=>setTab('history')}><ReceiptText/> تراکنش‌ها</button><button className={tab==='invest'?'nav active':'nav'} onClick={()=>setTab('invest')}><ChartNoAxesCombined/> سرمایه‌گذاری</button><button className={tab==='bank'?'nav active':'nav'} onClick={()=>setTab('bank')}><BellRing/> اعلان‌های بلو {bankEvents.filter(event=>event.status==='pending'||event.status==='needs_review').length>0&&<span className="bank-nav-count">{bankEvents.filter(event=>event.status==='pending'||event.status==='needs_review').length.toLocaleString('fa-IR')}</span>}</button><div className="side-bottom"><button className={tab==='settings'?'nav active':'nav'} onClick={()=>setTab('settings')}><Settings/> تنظیمات و پشتیبان</button><div className="privacy-card"><span className="privacy-dot"/> اطلاعاتت روی همین دستگاه ذخیره می‌شود.<small>Local-first · Offline ready</small></div></div></aside>
  <main className="main"><header className="topbar"><div><div className="eyebrow">PERSONAL FINANCE / ۱۴۰۵</div><h1>{tab==='home'?'ثبت روزانه':tab==='history'?'دفتر تراکنش‌ها':tab==='invest'?'سبد سرمایه‌گذاری':tab==='bank'?'اعلان‌های بانکی':'تنظیمات برنامه'}</h1></div><div className="top-actions"><span className="today-chip"><CalendarDays size={15}/>{toJalaliLabel(todayIso())}</span><div className="avatar">S</div></div></header>
@@ -667,7 +714,7 @@ function App(){
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">PREFERENCES</span><h3>ترجیحات برنامه</h3></div></div><label className="setting-line"><span><b>پیام‌های شکرگزاری</b><small>یادآوری شکر نعمت‌ها پس از ثبت تراکنش</small></span><input type="checkbox" checked={messagesEnabled} onChange={async e=>{setMessagesEnabled(e.target.checked);await savePreferences({messagesEnabled:e.target.checked});}}/></label><div className="setting-line"><span><b>روش محاسبه بهای تمام‌شده</b><small>مبنای محاسبه سود و زیان معاملات فروش</small></span><select className="period-select" value={accountingMethod} onChange={async e=>{const next=e.target.value as 'FIFO'|'AVERAGE';setAccountingMethod(next);await savePreferences({accountingMethod:next});}}><option value="FIFO">FIFO</option><option value="AVERAGE">میانگین موزون</option></select></div><div className="setting-line"><span><b>حداقل تاریخ قابل ثبت</b><small>۱۹ اردیبهشت ۱۴۰۵</small></span><b>۱۴۰۵/۰۲/۱۹</b></div><div className="setting-line"><span><b>واحد پول</b><small>واحد استاندارد تراکنش‌ها و دارایی‌های سامسونت</small></span><b>ریال (IRR)</b></div><div className="setting-line"><span><b>ذخیره‌سازی</b><small>IndexedDB روی همین دستگاه</small></span><span className="status-ok">فعال</span></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORIES</span><h3>دسته‌بندی هزینه‌ها</h3></div></div><form className="asset-form" onSubmit={addCategory}><input className="field" placeholder="نام دسته‌بندی جدید" value={newCategoryName} onChange={e=>setNewCategoryName(e.target.value)}/><button className="primary-btn"><Plus size={16}/> افزودن</button></form>{categories.map(c=><div className="category-row" key={c.id}><span>{c.icon}</span><b>{c.name}</b><span className={c.active?'status-ok':'muted'}>{c.active?'فعال':'غیرفعال'}</span><button className="mini-action" onClick={()=>renameCategory(c)}>ویرایش</button><button className="mini-action" onClick={()=>toggleCategory(c)}>{c.active?'غیرفعال':'فعال'}</button></div>)}</div>
  </section>}
- <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۹</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
+ <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۱۰</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
 }
 function Stat({title,value,icon,tone}:{title:string;value:string;icon:ReactNode;tone:string}){return <div className={`stat-card`}><div className={`stat-icon ${tone}`}>{icon}</div><span>{title}</span><b>{value}</b></div>}
 function Empty({text}:{text:string}){return <div className="empty-state">{text}</div>}
