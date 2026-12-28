@@ -57,7 +57,7 @@ public class BluNotificationsPlugin extends Plugin {
     @PluginMethod
     public void acknowledgeNotifications(PluginCall call) {
         JSArray input = call.getArray("ids");
-        JSONArray ids = input == null ? new JSONArray() : input.toJSONArray();
+        JSONArray ids = input == null ? new JSONArray() : input;
         BluNotificationStore.acknowledge(getContext(), ids);
         call.resolve();
     }
