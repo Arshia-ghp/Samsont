@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categoryTotals, sourceTotals, summarizeTransactions } from './ledger';
+import { categoryTotals, incomeSourceStats, sourceTotals, summarizeTransactions } from './ledger';
 import type { Transaction } from './types';
 
 const rows: Transaction[] = [
@@ -29,6 +29,18 @@ describe('ledger reporting', () => {
   it('groups expenses by category and ignores rows outside the selected period', () => {
     expect(categoryTotals(rows, '2026-12-01', '2026-12-31')).toEqual([
       { categoryId: 'food', amount: 300_000 }
+    ]);
+  });
+
+  it('analyzes earned income by source, transaction count, average and share', () => {
+    const stats = incomeSourceStats([
+      ...rows,
+      { id: 'income-2', kind: 'income', amount: 290_000, date: '2026-12-05', createdAt: '2026-12-05T08:00:00.000Z', source: 'فروش اپ' },
+      { id: 'income-3', kind: 'income', amount: 290_000, date: '2026-12-06', createdAt: '2026-12-06T08:00:00.000Z', source: 'فروش اپ' }
+    ], '2026-12-01', '2026-12-31');
+    expect(stats).toEqual([
+      { source: 'معدن', total: 1_000_000, count: 1, average: 1_000_000, share: 1_000_000 / 1_580_000 * 100 },
+      { source: 'فروش اپ', total: 580_000, count: 2, average: 290_000, share: 580_000 / 1_580_000 * 100 }
     ]);
   });
 });
