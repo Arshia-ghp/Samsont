@@ -83,3 +83,20 @@ body{background:radial-gradient(ellipse at 75% -20%,var(--primary-soft) 0,transp
 .income-source-meta{margin-top:5px;color:var(--muted);font-size:10px}
 .income-source-item .bar-meta small{color:var(--muted);font-size:10px}
 @media(max-width:760px){.smart-entry-row{align-items:stretch}.smart-entry-row .secondary-btn{padding:9px 11px}.income-summary-line{display:grid;grid-template-columns:1fr;gap:7px}}
+
+/* Blu notification inbox */
+.bank-page{display:flex;flex-direction:column;gap:16px}
+.bank-event-list{display:flex;flex-direction:column}
+.bank-event{padding:15px 2px;border-bottom:1px solid var(--line)}
+.bank-event:last-child{border-bottom:0}
+.bank-event-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bank-direction{font-size:11px;font-weight:800}
+.bank-direction.credit{color:var(--green)}
+.bank-direction.debit{color:var(--red)}
+.bank-event-top>b{font-size:14px;direction:ltr}
+.bank-event-meta{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;color:var(--muted);font-size:10px}
+.bank-event-status{margin-top:8px;color:var(--muted);font-size:10px}
+.bank-event-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.bank-event-actions .primary-btn,.bank-event-actions .secondary-btn{font-size:10px;min-height:36px;padding:8px 11px}
+.bank-nav-count{margin-right:auto;min-width:18px;height:18px;border-radius:20px;display:inline-grid;place-items:center;background:var(--primary);color:var(--on-primary)!important;font-size:9px;padding:0 5px}
+@media(max-width:760px){.mobile-nav{justify-content:space-between;padding-left:4px;padding-right:4px}.mobile-nav button{min-width:0;flex:1;font-size:8px}.mobile-nav svg{width:18px;height:18px}.bank-event-actions{display:grid;grid-template-columns:1fr 1fr}.bank-event-actions .mini-action{grid-column:span 2}.bank-event-meta{gap:7px}.bank-event-top>b{font-size:12px}}
