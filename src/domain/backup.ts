@@ -228,6 +228,12 @@ function parseBankStatementRow(value: unknown, index: number): BluStatementRow {
     if (typeof field !== 'string') throw new Error(`فیلد «${name}» در ردیف گزارش بانکی معتبر نیست.`);
     return field;
   };
+  const possibleTransactionIds = value.possibleTransactionIds;
+  if (possibleTransactionIds !== undefined &&
+      (!Array.isArray(possibleTransactionIds) ||
+       possibleTransactionIds.some(item => typeof item !== 'string' || item.trim().length === 0))) {
+    throw new Error('فهرست ثبت‌های احتمالی تکراری در ردیف گزارش بانکی معتبر نیست.');
+  }
   return {
     id: requiredString(value.id, 'شناسه ردیف گزارش بانکی'),
     documentNumber: nullableText(value.documentNumber, 'شماره سند'),
@@ -250,6 +256,7 @@ function parseBankStatementRow(value: unknown, index: number): BluStatementRow {
     ...(optionalString('matchedNotificationId') ? { matchedNotificationId: optionalString('matchedNotificationId') } : {}),
     ...(suggestedKind ? { suggestedKind: suggestedKind as BluStatementRow['suggestedKind'] } : {}),
     ...(optionalString('suggestedCategoryId') ? { suggestedCategoryId: optionalString('suggestedCategoryId') } : {}),
+    ...(possibleTransactionIds ? { possibleTransactionIds: possibleTransactionIds as string[] } : {}),
   };
 }
 
