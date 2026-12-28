@@ -64,6 +64,9 @@ jobs:
       - name: Generate Android project
         run: npx cap add android
 
+      - name: Install native Blu notification listener
+        run: python .github/scripts/install_android_notification_listener.py
+
       - name: Sync bundled web assets
         run: npx cap sync android
 
