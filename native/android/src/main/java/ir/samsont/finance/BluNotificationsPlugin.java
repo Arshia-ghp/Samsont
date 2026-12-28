@@ -1,11 +1,11 @@
 package ir.samsont.finance;
 
+import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
-import android.text.TextUtils;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -25,12 +25,10 @@ public class BluNotificationsPlugin extends Plugin {
             getContext(),
             ir.samsont.finance.notifications.BluNotificationListenerService.class
         );
-        String enabledListeners = Settings.Secure.getString(
-            getContext().getContentResolver(),
-            "enabled_notification_listeners"
-        );
-        boolean enabled = !TextUtils.isEmpty(enabledListeners)
-            && enabledListeners.contains(component.flattenToString());
+        NotificationManager notificationManager =
+            getContext().getSystemService(NotificationManager.class);
+        boolean enabled = notificationManager != null
+            && notificationManager.isNotificationListenerAccessGranted(component);
 
         JSObject result = new JSObject();
         result.put("enabled", enabled);
