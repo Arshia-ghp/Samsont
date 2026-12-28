@@ -40,8 +40,10 @@ function workbookBytes(closingBalance = 1100): Uint8Array {
   const sharedIndex = new Map(strings.map((value, index) => [value, index]));
   const shared = (ref: string, value: string) =>
     '<c r="' + ref + '" t="s"><v>' + sharedIndex.get(value) + '</v></c>';
-  const numeric = (ref: string, value: number) =>
-    '<c r="' + ref + '" t="n"><v>' + value + '</v></c>';
+  const numeric = (ref: string, value: number) => {
+    const serialized = ref.startsWith('B') ? value.toExponential() : value.toFixed(1);
+    return '<c r="' + ref + '" t="n"><v>' + serialized + '</v></c>';
+  };
   const row = (number: number, cells: string[]) =>
     '<row r="' + number + '">' + cells.join('') + '</row>';
 
