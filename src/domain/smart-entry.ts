@@ -1,5 +1,7 @@
 import type { TransactionKind } from './types';
 
+const DEFAULT_INCOME_SOURCE = 'فروش اپ';
+
 const normalizeDigits = (value: string): string =>
   value.replace(/[۰-۹٠-٩]/g, digit => {
     const code = digit.charCodeAt(0);
@@ -23,10 +25,10 @@ export interface SmartEntryResult {
 
 export function parseSmartEntry(text: string, knownSources: string[] = [], lastUsedSource = ''): SmartEntryResult | null {
   const normalized = clean(text);
-  const amountMatch = normalized.match(/(\d+(?:[,.٬٫]\d+)*)\s*(میلیارد|میلیون|ملیون|هزار)?\s*(?:تومان|تومن)?/);
+  const amountMatch = normalized.match(/(\d+(?:[,.٬،٫]\d+)*)\s*(میلیارد|میلیون|ملیون|هزار)?\s*(?:تومان|تومن)?/);
   if (!amountMatch) return null;
 
-  const numericText = amountMatch[1].replace(/[,٬]/g, '').replace(/٫/g, '.');
+  const numericText = amountMatch[1].replace(/[,٬،]/g, '').replace(/٫/g, '.');
   const numeric = Number(numericText);
   if (!Number.isFinite(numeric) || numeric <= 0) return null;
   const multiplier = amountMatch[2] === 'هزار' ? 1_000
@@ -67,8 +69,15 @@ export function parseSmartEntry(text: string, knownSources: string[] = [], lastU
     if (source) sourceInferred = true;
   }
 
-  if (kind === 'income' && !source && lastUsedSource.trim()) {
-    source = lastUsedSource.trim();
+  // Normalize common descriptions of app sales to one stable source label.
+  const mentionsAppSale = /فروش\s*(?:اپ(?:لیکیشن)?|برنامه|گام)|(?:اپ(?:لیکیشن)?|برنامه)\s*(?:فروخت|فروختم)/.test(normalized);
+  if (kind === 'income' && mentionsAppSale) {
+    source = normalized.includes('گام') ? 'فروش اپ گام' : 'فروش اپ';
+    sourceInferred = true;
+  }
+
+  if (kind === 'income' && !source) {
+    source = lastUsedSource.trim() || DEFAULT_INCOME_SOURCE;
     sourceInferred = true;
   }
 
