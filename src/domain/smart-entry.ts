@@ -52,7 +52,7 @@ export function parseSmartEntry(text: string, knownSources: string[] = [], lastU
     const afterPreposition = normalized.match(/(?:از|بابت|برای|مال)\s+(.+?)(?=\s+(?:برای|بابت|توضیح|که)\b|$)/);
     if (afterPreposition) {
       source = afterPreposition[1]
-        .replace(/^(درآمد|دریافتی|واریزی|فروشِ?)\s+/, '')
+        .replace(/^(درآمد|دریافتی|واریزی)\s+/, '')
         .replace(/[.!،؛]+$/g, '')
         .trim();
     } else {
