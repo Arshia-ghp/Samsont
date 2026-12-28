@@ -1,23 +1,6 @@
 import { toIsoFromJalali, todayIso } from '../lib/date';
 import type { NativeBluNotification } from '../plugins/blu-notifications';
-
-export type BluBankEventStatus = 'pending' | 'needs_review' | 'imported' | 'ignored';
-
-export interface BluBankEvent {
-  id: string;
-  source: 'blu';
-  sourcePackage: string;
-  direction: 'credit' | 'debit';
-  amount: number | null;
-  balance: number | null;
-  jalaliDate: string | null;
-  time: string | null;
-  date: string;
-  receivedAt: string;
-  description: string;
-  status: BluBankEventStatus;
-  transactionId?: string;
-}
+import type { BluBankEvent } from './types';
 
 function normalizeDigits(value: string): string {
   return value.replace(/[۰-۹٠-٩]/g, digit => {
