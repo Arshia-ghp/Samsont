@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inject Vite's hashed JS/CSS bundles into the PWA precache list."""
+"""Inject Vite bundles and fingerprinted shell assets into the PWA precache list."""
 import hashlib
 import json
 import re
@@ -9,6 +9,14 @@ DIST = Path("dist")
 INDEX = DIST / "index.html"
 WORKER = DIST / "sw.js"
 ASSET_ATTRIBUTE = re.compile(r'''(?:src|href)=["']([^"']+)["']''')
+SHELL_ASSETS = (
+    "manifest.webmanifest",
+    "logo-transparent.png",
+    "favicon.png",
+    "icon-192.png",
+    "icon-512.png",
+    "icon-512-maskable.png",
+)
 
 
 def fail(message: str) -> None:
@@ -47,17 +55,25 @@ def main() -> None:
     ) + "];"
     worker = worker.replace(marker, build_array, 1)
 
-    digest_source = "\n".join(assets).encode("utf-8")
-    digest = hashlib.sha256(digest_source).hexdigest()[:12]
+    fingerprint_parts = []
+    for relative in [*assets, *SHELL_ASSETS]:
+        asset_path = DIST / relative
+        if not asset_path.is_file():
+            fail(f"required shell asset is missing: {relative}")
+        digest = hashlib.sha256(asset_path.read_bytes()).hexdigest()
+        fingerprint_parts.append(f"{relative}:{digest}")
+
+    digest = hashlib.sha256("\n".join(sorted(fingerprint_parts)).encode("utf-8")).hexdigest()[:12]
     cache_line = re.compile(r"const CACHE='samsont-shell-[^']+';")
     worker, count = cache_line.subn(f"const CACHE='samsont-shell-{digest}';", worker, count=1)
     if count != 1:
         fail("service worker cache version marker is missing")
 
     WORKER.write_text(worker, encoding="utf-8")
-    print("Finalized PWA precache:")
+    print("Finalized PWA precache and shell fingerprint:")
     for asset in assets:
         print(f" - {asset}")
+    print("Fingerprint also includes manifest, app logo and all PWA icons.")
     print(f"Cache version: samsont-shell-{digest}")
 
 
