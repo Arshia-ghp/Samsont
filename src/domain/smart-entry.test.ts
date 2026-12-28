@@ -44,8 +44,8 @@ describe('smart transaction entry', () => {
   });
 
   it('supports grouped amounts and million units', () => {
-    expect(parseSmartEntry('درآمد 2,900,000 تومان از مشاوره')?.amount).toBe(2_900_000);
-    expect(parseSmartEntry('درآمد ۲.۵ میلیون تومان از پروژه')?.amount).toBe(2_500_000);
+    expect(parseSmartEntry('درآمد 2,900,000 تومان از مشاوره')?.amount).toBe(29_000_000);
+    expect(parseSmartEntry('درآمد ۲.۵ میلیون تومان از پروژه')?.amount).toBe(25_000_000);
   });
 
 
