@@ -474,11 +474,12 @@ export function findBluStatementManualCandidates(
 ): Map<string, string[]> {
   const candidates = new Map<string, string[]>();
   for (const row of rows) {
-    const suggestion = classifyBluStatementRow(row);
-    if (!suggestion.kind) continue;
-    const compatibleKinds: TransactionKind[] = suggestion.kind === 'deposit'
-      ? ['deposit', 'income', 'transfer']
-      : [suggestion.kind];
+    // A user may previously have entered the same bank movement under a different
+    // accounting label (e.g. a transfer as an expense). Treat all direction-compatible
+    // kinds as candidates; the user explicitly confirms whether these are duplicates.
+    const compatibleKinds: TransactionKind[] = row.direction === 'credit'
+      ? ['income', 'deposit', 'transfer']
+      : ['expense', 'transfer'];
     const matches = transactions
       .filter(transaction =>
         transaction.date === row.date &&
