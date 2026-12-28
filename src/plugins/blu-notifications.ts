@@ -15,6 +15,7 @@ export interface NativeBluNotification {
 
 export interface BluNotificationsPlugin {
   hasAccess(): Promise<{ enabled: boolean }>;
+  openAppDetailsSettings(): Promise<void>;
   openAccessSettings(): Promise<void>;
   getPendingNotifications(): Promise<{ items: NativeBluNotification[] }>;
   acknowledgeNotifications(options: { ids: string[] }): Promise<void>;
