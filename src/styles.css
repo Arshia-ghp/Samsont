@@ -169,3 +169,25 @@ html[data-theme="dark"] .panel-heading {
 .bank-review-error { display: block; color: var(--red); font-size: 10px; line-height: 1.8; margin-top: 5px; }
 .bank-review-field > span { color: var(--muted); font-weight: 700; }
 .bank-review-form .field:focus { border-color: var(--primary) !important; box-shadow: 0 0 0 2px var(--primary-soft); }
+
+
+/* Home overview metrics and user-defined analysis date window */
+.stat-card { display: flex; flex-direction: column; min-height: 150px; }
+.stat-card .stat-icon { flex: 0 0 auto; }
+.stat-card>span { color: var(--text) !important; font-weight: 750; }
+.stat-card>b { font-size: clamp(13px, 1.15vw, 17px); line-height: 1.65; overflow-wrap: anywhere; }
+.stat-card .stat-detail { display: block; color: var(--muted) !important; font-size: 9px; line-height: 1.8; margin-top: 5px; }
+.analysis-range-panel { margin-bottom: 18px; border-color: color-mix(in srgb, var(--primary) 36%, var(--line)); }
+.analysis-range-panel .panel-heading { margin-bottom: 12px; }
+.analysis-date-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.analysis-date-fields label { display: grid; gap: 7px; color: var(--muted); font-size: 10px; font-weight: 700; }
+.analysis-date-fields .field { font-size: 13px; }
+.analysis-date-error { color: var(--red); display: block; font-size: 10px; line-height: 1.9; margin-top: 10px; }
+.analysis-range-panel .hint { margin-top: 8px; }
+@media(max-width:760px) {
+ .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+ .stat-card { min-height: 145px; padding: 14px; }
+ .stat-card>b { font-size: 13px; white-space: normal; }
+ .stat-card .stat-detail { font-size: 9px; }
+ .analysis-date-fields { grid-template-columns: 1fr; }
+}
