@@ -22,6 +22,15 @@ const money=(n:number)=>new Intl.NumberFormat('en-US',{maximumFractionDigits:0})
 const id=()=>crypto.randomUUID();
 type Tab='home'|'history'|'invest'|'bank'|'settings';
 type Period='day'|'week'|'month'|'year';
+type BluEventDraft = {
+  kind: TransactionKind;
+  amount: number;
+  date: string;
+  categoryId?: string;
+  source?: string;
+  counterparty?: string;
+  note?: string;
+};
 type StatementPreview = {
   report: ParsedBluStatement;
   duplicateCount: number;
@@ -205,43 +214,44 @@ function App(){
    }
   }catch{setToast('بررسی دسترسی ناموفق بود؛ دوباره تلاش کن.');}
  }
- async function recordBankEvent(event:BluBankEvent,kind:TransactionKind){
-  if(event.amount===null||event.amount<=0){setToast('مبلغ این اعلان کامل نیست و باید دستی بررسی شود.');return;}
-  const details=event.time?('ساعت '+event.time):'';
-  const baseNote=('ثبت از اعلان بلو · '+event.description+' · '+details).trim();
-  const row:Transaction={
-   id:id(),kind,amount:event.amount,date:event.date,createdAt:event.receivedAt,
-   categoryId:kind==='expense'?'other':undefined,
-   source:kind==='expense'?undefined:kind==='income'?'بلو — منبع نیازمند تکمیل':kind==='deposit'?'بلو — واریزی غیرِدرآمدی':'بلو',
-   note:kind==='expense'?baseNote+' · دسته‌بندی نیازمند تکمیل':kind==='transfer'?baseNote+' · مقصد انتقال را مشخص کن':baseNote,
-  };
-  if(event.date<MIN_DATE){setToast('تاریخ اعلان قبل از محدودهٔ قابل ثبت دفتر مالی است.');return;}
-  let alreadyHandled=false,needsStatementReview=false;
-  await db.transaction('rw',[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
-   const current=await db.bankEvents.get(event.id);
-   if(!current||current.status==='imported'||current.status==='ignored'){alreadyHandled=true;return;}
-   const linkedRows=await db.bankStatementRows.where('matchedNotificationId').equals(event.id).toArray();
-   if(linkedRows.some(statementRow=>
-     statementRow.status==='needs_review'&&(statementRow.possibleTransactionIds?.length??0)>0
-   )){
-    needsStatementReview=true;
-    return;
-   }
-   await db.transactions.add(row);
-   await db.bankEvents.update(event.id,{status:'imported',transactionId:row.id});
-   for(const statementRow of linkedRows){
-    if(statementRow.status==='needs_review')await db.bankStatementRows.update(statementRow.id,{
-     status:'matched',reviewRequired:false,transactionId:row.id,possibleTransactionIds:[],
-    });
-   }
-  });
-  if(needsStatementReview){
-   setToast('برای جلوگیری از ثبت تکراری، ابتدا ردیف متناظر را در بخش تطبیق گزارش بلو بررسی کن.');
-   return;
+ async function recordBankEvent(event:BluBankEvent,draft:BluEventDraft){
+  if(!Number.isSafeInteger(draft.amount)||draft.amount<=0){setToast("مبلغ معتبر وارد کن.");return;}
+  if(draft.date<MIN_DATE){setToast("تاریخ تراکنش قبل از محدودهٔ قابل ثبت دفتر مالی است.");return;}
+  if(draft.kind==="expense"&&!categories.some(category=>category.id===draft.categoryId&&category.active)){
+   setToast("برای هزینه یک دسته‌بندی فعال انتخاب کن.");return;
   }
-  if(alreadyHandled){setToast('این اعلان قبلاً بررسی شده است.');return;}
+  const row:Transaction={
+   id:id(),kind:draft.kind,amount:draft.amount,date:draft.date,createdAt:event.receivedAt,
+   categoryId:draft.kind==="expense"?draft.categoryId:undefined,
+   source:draft.kind==="income"||draft.kind==="deposit"||draft.kind==="transfer"?(draft.source?.trim()||undefined):undefined,
+   counterparty:draft.kind==="deposit"?(draft.counterparty?.trim()||undefined):undefined,
+   note:draft.note?.trim()||undefined,
+  };
+  let alreadyHandled=false,needsStatementReview=false;
+  try{
+   await db.transaction("rw",[db.transactions,db.bankEvents,db.bankStatementRows],async()=>{
+    const current=await db.bankEvents.get(event.id);
+    if(!current||current.status==="imported"||current.status==="ignored"){alreadyHandled=true;return;}
+    const linkedRows=await db.bankStatementRows.where("matchedNotificationId").equals(event.id).toArray();
+    if(linkedRows.some(statementRow=>statementRow.status==="needs_review"&&(statementRow.possibleTransactionIds?.length??0)>0)){
+     needsStatementReview=true;return;
+    }
+    await db.transactions.add(row);
+    await db.bankEvents.update(event.id,{status:"imported",transactionId:row.id});
+    for(const statementRow of linkedRows){
+     if(statementRow.status==="needs_review")await db.bankStatementRows.update(statementRow.id,{
+      status:"matched",reviewRequired:false,transactionId:row.id,possibleTransactionIds:[],
+     });
+    }
+   });
+  }catch(error){
+   const detail=error instanceof Error?error.message:"خطای ناشناخته";
+   setToast("ثبت نهایی انجام نشد: "+detail.slice(0,120));return;
+  }
+  if(needsStatementReview){setToast("برای جلوگیری از ثبت تکراری، ابتدا ردیف متناظر را در بخش تطبیق گزارش بلو بررسی کن.");return;}
+  if(alreadyHandled){setToast("این اعلان قبلاً بررسی شده است.");return;}
   await refresh();
-  setToast(kind==='income'?'دریافت به‌عنوان درآمد ثبت شد.':kind==='deposit'?'واریزی غیرِدرآمدی ثبت شد.':kind==='transfer'?'انتقال ثبت شد.':'برداشت به‌عنوان هزینه ثبت شد؛ دسته‌بندی آن را تکمیل کن.');
+  setToast(draft.kind==="income"?"تراکنش با عنوان درآمد ثبت شد.":draft.kind==="deposit"?"واریزی غیرِدرآمدی ثبت شد.":draft.kind==="transfer"?"انتقال ثبت شد.":"هزینه ثبت شد.");
  }
 
  async function handleBluStatementFile(e:ChangeEvent<HTMLInputElement>){
