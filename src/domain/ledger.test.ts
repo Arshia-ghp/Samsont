@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categoryTotals, incomeSourceStats, sourceTotals, summarizeTransactions } from './ledger';
+import { categoryTotals, incomeSourceStats, sourceTotals, summarizeTransactions, sortTransactionsNewestFirst } from './ledger';
 import type { Transaction } from './types';
 
 const rows: Transaction[] = [
@@ -43,4 +43,15 @@ describe('ledger reporting', () => {
       { source: 'فروش اپ', total: 580_000, count: 2, average: 290_000, share: 580_000 / 1_580_000 * 100 }
     ]);
   });
+  it('orders transactions by transaction date and then actual creation time', () => {
+    const unordered: Transaction[] = [
+      { id: 'older-same-day', kind: 'expense', amount: 10, date: '2026-12-29', createdAt: '2026-12-29T08:00:00.000Z' },
+      { id: 'newer-same-day', kind: 'income', amount: 20, date: '2026-12-29', createdAt: '2026-12-29T09:00:00.000Z' },
+      { id: 'yesterday', kind: 'deposit', amount: 30, date: '2026-12-28', createdAt: '2026-12-28T15:00:00.000Z' }
+    ];
+    expect(sortTransactionsNewestFirst(unordered).map(row => row.id))
+      .toEqual(['newer-same-day', 'older-same-day', 'yesterday']);
+    expect(unordered[0].id).toBe('older-same-day');
+  });
+
 });
