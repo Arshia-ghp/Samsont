@@ -514,7 +514,7 @@ function App(){
    if(linkedEvent)await db.bankEvents.update(linkedEvent.id,{status:'imported',transactionId:transaction.id});
   });
   if(unavailable){setToast('این ردیف قبلاً تعیین تکلیف شده است.');return;}
-  if(ignoredEvent){await refresh();setToast('اعلان متناظر قبلاً نادیده گرفته شده و ردیف دوباره ثبت نشد.');return;}
+  if(ignoredEvent){await refresh();showGratitude('اعلان متناظر قبلاً نادیده گرفته شده و ردیف دوباره ثبت نشد.');return;}
   if(alreadyLinked){await refresh();showGratitude('اعلان متناظر قبلاً در دفتر مالی ثبت شده بود؛ ردیف گزارش به همان تراکنش متصل شد.');return;}
   await refresh();
   showGratitude('ردیف گزارش بلو به دفتر مالی اضافه شد.',kind==='income'||kind==='deposit'||kind==='expense'?kind:undefined);
