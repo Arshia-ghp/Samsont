@@ -480,7 +480,7 @@ function App(){
    if(linkedEvent)await db.bankEvents.update(linkedEvent.id,{status:'imported',transactionId:existing.id});
   });
   if(unavailable){setToast('این ثبت قبلی دیگر در دفتر مالی موجود نیست یا ردیف قبلاً تعیین تکلیف شده است.');return;}
-  if(ignoredEvent){await refresh();setToast('اعلان متناظر قبلاً نادیده گرفته شده و ردیف به همان وضعیت منتقل شد.');return;}
+  if(ignoredEvent){await refresh();showGratitude('اعلان متناظر قبلاً نادیده گرفته شده و ردیف به همان وضعیت منتقل شد.');return;}
   await refresh();
   showGratitude('ردیف گزارش به تراکنش دستی موجود متصل شد و ثبت تکراری ساخته نشد.');
  }
@@ -515,7 +515,7 @@ function App(){
   });
   if(unavailable){setToast('این ردیف قبلاً تعیین تکلیف شده است.');return;}
   if(ignoredEvent){await refresh();setToast('اعلان متناظر قبلاً نادیده گرفته شده و ردیف دوباره ثبت نشد.');return;}
-  if(alreadyLinked){await refresh();setToast('اعلان متناظر قبلاً در دفتر مالی ثبت شده بود؛ ردیف گزارش به همان تراکنش متصل شد.');return;}
+  if(alreadyLinked){await refresh();showGratitude('اعلان متناظر قبلاً در دفتر مالی ثبت شده بود؛ ردیف گزارش به همان تراکنش متصل شد.');return;}
   await refresh();
   showGratitude('ردیف گزارش بلو به دفتر مالی اضافه شد.',kind==='income'||kind==='deposit'||kind==='expense'?kind:undefined);
  }
@@ -675,6 +675,7 @@ function App(){
     const file=new File([blob],filename,{type:'text/csv;charset=utf-8'});
     if(!navigator.canShare||navigator.canShare({files:[file]})){
      await navigator.share({title:'خروجی تراکنش‌های سامسونت',files:[file]});
+     showGratitude('فایل CSV آماده اشتراک‌گذاری است');
      return;
     }
    }
