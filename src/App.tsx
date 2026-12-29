@@ -9,7 +9,7 @@ import { categoryTotals, incomeSourceStats, summarizeTransactions, sortTransacti
 import { parseSmartEntry } from './domain/smart-entry';
 import { calculatePosition, unrealizedPnl } from './domain/investments';
 import { MIN_DATE, todayIso, toJalaliLabel, toIsoFromJalali, getPersianRange } from './lib/date';
-import { randomMessage } from './lib/messages';
+import { randomActionMessage, randomMessage } from './lib/messages';
 import { DEFAULT_SETTINGS } from './domain/defaults';
 import { parseBackup } from './domain/backup';
 import { formatGroupedAmount, parseGroupedAmount, parseOptionalGroupedAmount } from './lib/amount';
@@ -102,6 +102,7 @@ function App(){
     setPaletteId(savedPalette&&PALETTES.some(p=>p.id===savedPalette)?savedPalette:'forest');
     setDarkMode(s?.value.darkMode??true);
     setStartupError('');
+    if(s?.value.messagesEnabled??true)setToast(randomActionMessage());
     setReady(true);
     // Notification access is optional and must never block the financial workspace from opening.
     void syncBluNotifications(false);
@@ -130,6 +131,11 @@ function App(){
  },[ready]);
  useEffect(()=>{const palette=PALETTES.find(p=>p.id===paletteId)||PALETTES[0];const colors=darkMode?palette.dark:palette.light;const root=document.documentElement;const bg=colors[0],surface=colors[1],card=colors[2],primary=colors[3],accent=colors[4],textColor=colors[5],muted=colors[6];root.style.colorScheme=darkMode?'dark':'light';root.dataset.theme=darkMode?'dark':'light';root.style.setProperty('--bg',bg);root.style.setProperty('--surface',surface);root.style.setProperty('--card',card);root.style.setProperty('--panel',surface);root.style.setProperty('--panel2',card);root.style.setProperty('--primary',primary);root.style.setProperty('--accent',primary);root.style.setProperty('--gold',accent);root.style.setProperty('--text',textColor);root.style.setProperty('--muted',muted);root.style.setProperty('--on-primary',readableText(primary));root.style.setProperty('--primary-soft',hexWithAlpha(primary,.16));root.style.setProperty('--accent-soft',hexWithAlpha(accent,.18));root.style.setProperty('--line',hexWithAlpha(muted,.27));root.style.setProperty('--green',darkMode?'#4adea0':'#287A56');root.style.setProperty('--red',darkMode?'#fb7185':'#B6445A');},[paletteId,darkMode]);
  const presetRange=range(period==='custom'?'month':period);const parsedCustomFrom=parseJalaliDateText(customFromText);const parsedCustomTo=parseJalaliDateText(customToText);const validCustomRange=Boolean(parsedCustomFrom&&parsedCustomTo&&parsedCustomFrom<=parsedCustomTo&&parsedCustomFrom>=MIN_DATE);const from=period==='custom'&&validCustomRange?parsedCustomFrom!:presetRange[0];const to=period==='custom'&&validCustomRange?parsedCustomTo!:presetRange[1];const summary=useMemo(()=>period==='custom'&&!validCustomRange?{income:0,expense:0,deposits:0,net:0}:summarizeTransactions(transactions,from,to),[transactions,from,to,period,validCustomRange]);const cats=useMemo(()=>period==='custom'&&!validCustomRange?[]:categoryTotals(transactions,from,to),[transactions,from,to,period,validCustomRange]);const incomeStats=useMemo(()=>period==='custom'&&!validCustomRange?[]:incomeSourceStats(transactions,from,to),[transactions,from,to,period,validCustomRange]);const allTimeMetrics=useMemo(()=>{let income=0,expense=0,deposits=0;for(const transaction of transactions){if(transaction.kind==='income')income+=transaction.amount;else if(transaction.kind==='expense')expense+=transaction.amount;else if(transaction.kind==='deposit')deposits+=transaction.amount;}return {income,expense,net:income+deposits-expense,count:transactions.length};},[transactions]);const incomeSources=useMemo(()=>{const seen=new Set<string>();return [...transactions].filter(t=>t.kind==='income'&&t.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(t=>t.source!.trim()).filter(s=>{const key=s.toLocaleLowerCase('fa-IR');if(seen.has(key))return false;seen.add(key);return true;});},[transactions]);
+  function showGratitude(fallback:string,kind?:'income'|'deposit'|'expense'){
+   if(messagesEnabled){setToast(kind?randomMessage(kind):randomActionMessage());return;}
+   setToast(fallback);
+  }
+
   async function refresh(){const [t,c,as,tr,be,bsr]=await Promise.all([db.transactions.orderBy('date').reverse().toArray(),db.categories.toArray(),db.assets.toArray(),db.trades.toArray(),db.bankEvents.orderBy('receivedAt').reverse().toArray(),db.bankStatementRows.orderBy('date').reverse().toArray()]);setTransactions(sortTransactionsNewestFirst(t));setCategories(c);setAssets(as);setTrades(tr);setBankEvents(be);setBankStatementRows(bsr);}
 
  async function syncBluNotifications(showMessage=false){
@@ -185,7 +191,7 @@ function App(){
    }
    setBankEvents(await db.bankEvents.orderBy('receivedAt').reverse().toArray());
    setBankStatementRows(await db.bankStatementRows.orderBy('date').reverse().toArray());
-   if(showMessage)setToast(access.enabled?'اعلان‌های جدید بلو دریافت و بررسی شدند.':'دسترسی اعلان‌های بلو هنوز فعال نشده است.');
+   if(showMessage){if(access.enabled)showGratitude('اعلان‌های جدید بلو دریافت و بررسی شدند.');else setToast('دسترسی اعلان‌های بلو هنوز فعال نشده است.');}
   }catch(error){
    if(showMessage)setToast('دریافت اعلان‌های بلو ناموفق بود؛ دوباره تلاش کن.');
   }finally{bluSyncLock.current=false;}
@@ -214,7 +220,7 @@ function App(){
    if(access.enabled){
     setBluSetupOpen(false);
     await syncBluNotifications(false);
-    setToast('دسترسی فعال شد؛ از این پس اعلان‌های بلو دریافت می‌شوند.');
+    showGratitude('دسترسی فعال شد؛ از این پس اعلان‌های بلو دریافت می‌شوند.');
    }else{
     setToast('هنوز دسترسی فعال نیست. اگر کلید خاکستری است، ابتدا «Allow restricted settings» را در اطلاعات برنامه فعال کن.');
    }
@@ -257,7 +263,7 @@ function App(){
   if(needsStatementReview){setToast("برای جلوگیری از ثبت تکراری، ابتدا ردیف متناظر را در بخش تطبیق گزارش بلو بررسی کن.");return;}
   if(alreadyHandled){setToast("این اعلان قبلاً بررسی شده است.");return;}
   await refresh();
-  setToast(draft.kind==="income"?"تراکنش با عنوان درآمد ثبت شد.":draft.kind==="deposit"?"واریزی غیرِدرآمدی ثبت شد.":draft.kind==="transfer"?"انتقال ثبت شد.":"هزینه ثبت شد.");
+  showGratitude(draft.kind==="income"?"تراکنش با عنوان درآمد ثبت شد.":draft.kind==="deposit"?"واریزی غیرِدرآمدی ثبت شد.":draft.kind==="transfer"?"انتقال ثبت شد.":"هزینه ثبت شد.",draft.kind==='income'||draft.kind==='deposit'||draft.kind==='expense'?draft.kind:undefined);
  }
 
  async function handleBluStatementFile(e:ChangeEvent<HTMLInputElement>){
@@ -293,7 +299,7 @@ function App(){
     missingNotificationCount:missing,
     manualCandidateCount:[...manualCandidates.values()].length,
    });
-   setToast('گزارش با موفقیت روی همین دستگاه خوانده شد و جمع‌های بانکی کنترل شدند.');
+   showGratitude('گزارش با موفقیت روی همین دستگاه خوانده شد و جمع‌های بانکی کنترل شدند.');
   }catch(error){
    setToast(error instanceof Error?error.message:'خواندن گزارش بلو ناموفق بود.');
   }finally{
@@ -435,7 +441,7 @@ function App(){
    });
    await refresh();
    setStatementPreview(null);
-   setToast('گزارش پردازش شد: '+newTransactions.length.toLocaleString('fa-IR')+' ثبت جدید، '+matchedCount.toLocaleString('fa-IR')+' تطبیق با اعلان، '+needsReviewCount.toLocaleString('fa-IR')+' مورد نیازمند بررسی، '+outOfRangeCount.toLocaleString('fa-IR')+' خارج از محدوده و '+ignoredCount.toLocaleString('fa-IR')+' مورد نادیده‌گرفته‌شده و '+possibleManualDuplicateCount.toLocaleString('fa-IR')+' احتمال تکرار با ثبت دستی.');
+   showGratitude('گزارش پردازش شد: '+newTransactions.length.toLocaleString('fa-IR')+' ثبت جدید، '+matchedCount.toLocaleString('fa-IR')+' تطبیق با اعلان، '+needsReviewCount.toLocaleString('fa-IR')+' مورد نیازمند بررسی، '+outOfRangeCount.toLocaleString('fa-IR')+' خارج از محدوده و '+ignoredCount.toLocaleString('fa-IR')+' مورد نادیده‌گرفته‌شده و '+possibleManualDuplicateCount.toLocaleString('fa-IR')+' احتمال تکرار با ثبت دستی.');
   }catch(error){
    setToast(error instanceof Error?error.message:'ورود گزارش بلو ناموفق بود؛ اطلاعاتی ثبت نشد.');
   }finally{
@@ -474,9 +480,9 @@ function App(){
    if(linkedEvent)await db.bankEvents.update(linkedEvent.id,{status:'imported',transactionId:existing.id});
   });
   if(unavailable){setToast('این ثبت قبلی دیگر در دفتر مالی موجود نیست یا ردیف قبلاً تعیین تکلیف شده است.');return;}
-  if(ignoredEvent){await refresh();setToast('اعلان متناظر قبلاً نادیده گرفته شده و ردیف به همان وضعیت منتقل شد.');return;}
+  if(ignoredEvent){await refresh();showGratitude('اعلان متناظر قبلاً نادیده گرفته شده و ردیف به همان وضعیت منتقل شد.');return;}
   await refresh();
-  setToast('ردیف گزارش به تراکنش دستی موجود متصل شد و ثبت تکراری ساخته نشد.');
+  showGratitude('ردیف گزارش به تراکنش دستی موجود متصل شد و ثبت تکراری ساخته نشد.');
  }
 
  async function recordStatementRow(row:BluStatementRow,kind:TransactionKind){
@@ -508,10 +514,10 @@ function App(){
    if(linkedEvent)await db.bankEvents.update(linkedEvent.id,{status:'imported',transactionId:transaction.id});
   });
   if(unavailable){setToast('این ردیف قبلاً تعیین تکلیف شده است.');return;}
-  if(ignoredEvent){await refresh();setToast('اعلان متناظر قبلاً نادیده گرفته شده و ردیف دوباره ثبت نشد.');return;}
-  if(alreadyLinked){await refresh();setToast('اعلان متناظر قبلاً در دفتر مالی ثبت شده بود؛ ردیف گزارش به همان تراکنش متصل شد.');return;}
+  if(ignoredEvent){await refresh();showGratitude('اعلان متناظر قبلاً نادیده گرفته شده و ردیف دوباره ثبت نشد.');return;}
+  if(alreadyLinked){await refresh();showGratitude('اعلان متناظر قبلاً در دفتر مالی ثبت شده بود؛ ردیف گزارش به همان تراکنش متصل شد.');return;}
   await refresh();
-  setToast('ردیف گزارش بلو به دفتر مالی اضافه شد.');
+  showGratitude('ردیف گزارش بلو به دفتر مالی اضافه شد.',kind==='income'||kind==='deposit'||kind==='expense'?kind:undefined);
  }
 
  async function ignoreStatementRow(row:BluStatementRow){
@@ -524,7 +530,7 @@ function App(){
    }
   });
   await refresh();
-  setToast('ردیف گزارش بانکی نادیده گرفته شد.');
+  showGratitude('ردیف گزارش بانکی نادیده گرفته شد.');
  }
 
  async function ignoreBankEvent(event:BluBankEvent){
@@ -539,9 +545,9 @@ function App(){
    }
   });
   await refresh();
-  setToast('اعلان برای ثبت در دفتر مالی نادیده گرفته شد.');
+  showGratitude('اعلان برای ثبت در دفتر مالی نادیده گرفته شد.');
  }
- function applySmartEntry(){const mostRecentIncomeSource=source.trim()||[...transactions].filter(row=>row.kind==='income'&&row.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.source?.trim()||incomeSources[0]||'';const parsed=parseSmartEntry(smartText,incomeSources,mostRecentIncomeSource);if(!parsed){setToast('جمله را واضح‌تر بنویس؛ مثلاً ۲۹۰ هزار ریال درآمد از فروش اپ');return;}setKind(parsed.kind);setAmount(formatGroupedAmount(parsed.amount));setSource(parsed.source);setCounterparty('');setNote('');setSmartText('');setToast(parsed.sourceInferred&&parsed.kind==='income'?`درآمد ${money(parsed.amount)} با منبع «${parsed.source}» تشخیص داده شد`:`مبلغ و نوع تراکنش تشخیص داده شد؛ بررسی کن و ثبت را بزن`);}
+ function applySmartEntry(){const mostRecentIncomeSource=source.trim()||[...transactions].filter(row=>row.kind==='income'&&row.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.source?.trim()||incomeSources[0]||'';const parsed=parseSmartEntry(smartText,incomeSources,mostRecentIncomeSource);if(!parsed){setToast('جمله را واضح‌تر بنویس؛ مثلاً ۲۹۰ هزار ریال درآمد از فروش اپ');return;}setKind(parsed.kind);setAmount(formatGroupedAmount(parsed.amount));setSource(parsed.source);setCounterparty('');setNote('');setSmartText('');showGratitude(parsed.sourceInferred&&parsed.kind==='income'?`درآمد ${money(parsed.amount)} با منبع «${parsed.source}» تشخیص داده شد`:`مبلغ و نوع تراکنش تشخیص داده شد؛ بررسی کن و ثبت را بزن`,parsed.kind==='income'||parsed.kind==='deposit'||parsed.kind==='expense'?parsed.kind:undefined);}
  async function saveTransaction(e:FormEvent){
   e.preventDefault();
   const n=parseGroupedAmount(amount);
@@ -575,8 +581,7 @@ function App(){
    if(!latest.some(item=>item.id===row.id))throw new Error('رکورد ذخیره شد اما در فهرست بازخوانی‌شده پیدا نشد.');
    setTransactions(latest);
    clearEntry();
-   if(messagesEnabled&&kind!=='transfer')setToast(randomMessage(kind==='expense'?'expense':kind==='deposit'?'deposit':'income'));
-   else setToast('تراکنش ثبت شد');
+   showGratitude('تراکنش ثبت شد',kind==='expense'||kind==='deposit'||kind==='income'?kind:undefined);
   }catch(error){
    let persisted:Transaction|undefined;
    try{persisted=await db.transactions.get(row.id);}catch{}
@@ -615,21 +620,21 @@ function App(){
    }
   });
   await refresh();
-  setToast('تراکنش حذف شد؛ اعلان یا ردیف گزارش مرتبط دوباره برای بررسی باز شد.');
+  showGratitude('تراکنش حذف شد؛ اعلان یا ردیف گزارش مرتبط دوباره برای بررسی باز شد.');
  }
- async function addAsset(e:FormEvent){e.preventDefault();const name=assetName.trim();if(!name)return;if(assets.some(a=>a.name===name)){setToast('این نام دارایی قبلاً ثبت شده است');return;}const a={id:id(),name,kind:assetKind,unit:assetKind==='gold'?'گرم':assetUnit,currentPrice:0};await db.assets.add(a);setAssets(await db.assets.toArray());setAssetName('');setToast('دارایی اضافه شد');}
+ async function addAsset(e:FormEvent){e.preventDefault();const name=assetName.trim();if(!name)return;if(assets.some(a=>a.name===name)){setToast('این نام دارایی قبلاً ثبت شده است');return;}const a={id:id(),name,kind:assetKind,unit:assetKind==='gold'?'گرم':assetUnit,currentPrice:0};await db.assets.add(a);setAssets(await db.assets.toArray());setAssetName('');showGratitude('دارایی اضافه شد');}
  function startRenameAsset(a:InvestmentAsset){setRenamingAsset(a.id);setAssetNameDraft(a.name);}
- async function saveAssetName(a:InvestmentAsset){const name=assetNameDraft.trim();if(!name){setToast('نام صندوق نمی‌تواند خالی باشد');return;}if(assets.some(other=>other.id!==a.id&&other.name.toLocaleLowerCase()===name.toLocaleLowerCase())){setToast('این نام برای دارایی دیگری ثبت شده است');return;}if(name!==a.name){await db.assets.update(a.id,{name});setAssets(await db.assets.toArray());setToast('نام صندوق / دارایی اصلاح شد');}setRenamingAsset(null);setAssetNameDraft('');}
+ async function saveAssetName(a:InvestmentAsset){const name=assetNameDraft.trim();if(!name){setToast('نام صندوق نمی‌تواند خالی باشد');return;}if(assets.some(other=>other.id!==a.id&&other.name.toLocaleLowerCase()===name.toLocaleLowerCase())){setToast('این نام برای دارایی دیگری ثبت شده است');return;}if(name!==a.name){await db.assets.update(a.id,{name});setAssets(await db.assets.toArray());showGratitude('نام صندوق / دارایی اصلاح شد');}setRenamingAsset(null);setAssetNameDraft('');}
  function cancelRenameAsset(){setRenamingAsset(null);setAssetNameDraft('');}
- async function addTrade(e:FormEvent){e.preventDefault();const q=Number(tradeQty),p=parseGroupedAmount(tradePrice),f=parseOptionalGroupedAmount(tradeFee),tax=parseOptionalGroupedAmount(tradeTax);let tradeDate:string;try{const normalized=tradeDateText.replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString());const parts=normalized.split('/').map(Number);if(parts.length!==3)throw new Error();tradeDate=toIsoFromJalali(parts[0],parts[1],parts[2]);}catch{setToast('تاریخ شمسی معامله معتبر نیست');return;}if(tradeDate<MIN_DATE){setToast('تاریخ معامله نمی‌تواند قبل از ۱۹ اردیبهشت ۱۴۰۵ باشد');return;}if(!assetId||!Number.isFinite(q)||q<=0||!Number.isFinite(p)||p<=0){setToast('دارایی، تعداد و قیمت را بررسی کن');return;}const row:InvestmentTrade={id:id(),assetId,date:tradeDate,createdAt:new Date().toISOString(),side:tradeSide,quantity:q,unitPrice:p,fee:f,tax,note};try{calculatePosition([...trades.filter(x=>x.assetId===assetId),row],accountingMethod);await db.trades.add(row);setTrades(await db.trades.toArray());setTradeQty('');setTradePrice('');setToast(tradeSide==='buy'?'خرید ثبت شد':'فروش ثبت شد');}catch(err){setToast(err instanceof Error?err.message:'خطا در ثبت معامله');}}
- async function addCategory(e:FormEvent){e.preventDefault();const name=newCategoryName.trim();if(!name)return;if(categories.some(c=>c.name===name)){setToast('این دسته‌بندی قبلاً وجود دارد');return;}const palette=PALETTES.find(p=>p.id===paletteId)||PALETTES[0];await db.categories.add({id:id(),name,icon:'📌',color:(darkMode?palette.dark:palette.light)[4],active:true});setCategories(await db.categories.toArray());setNewCategoryName('');setToast('دسته‌بندی اضافه شد');}
+ async function addTrade(e:FormEvent){e.preventDefault();const q=Number(tradeQty),p=parseGroupedAmount(tradePrice),f=parseOptionalGroupedAmount(tradeFee),tax=parseOptionalGroupedAmount(tradeTax);let tradeDate:string;try{const normalized=tradeDateText.replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString());const parts=normalized.split('/').map(Number);if(parts.length!==3)throw new Error();tradeDate=toIsoFromJalali(parts[0],parts[1],parts[2]);}catch{setToast('تاریخ شمسی معامله معتبر نیست');return;}if(tradeDate<MIN_DATE){setToast('تاریخ معامله نمی‌تواند قبل از ۱۹ اردیبهشت ۱۴۰۵ باشد');return;}if(!assetId||!Number.isFinite(q)||q<=0||!Number.isFinite(p)||p<=0){setToast('دارایی، تعداد و قیمت را بررسی کن');return;}const row:InvestmentTrade={id:id(),assetId,date:tradeDate,createdAt:new Date().toISOString(),side:tradeSide,quantity:q,unitPrice:p,fee:f,tax,note};try{calculatePosition([...trades.filter(x=>x.assetId===assetId),row],accountingMethod);await db.trades.add(row);setTrades(await db.trades.toArray());setTradeQty('');setTradePrice('');showGratitude(tradeSide==='buy'?'خرید ثبت شد':'فروش ثبت شد');}catch(err){setToast(err instanceof Error?err.message:'خطا در ثبت معامله');}}
+ async function addCategory(e:FormEvent){e.preventDefault();const name=newCategoryName.trim();if(!name)return;if(categories.some(c=>c.name===name)){setToast('این دسته‌بندی قبلاً وجود دارد');return;}const palette=PALETTES.find(p=>p.id===paletteId)||PALETTES[0];await db.categories.add({id:id(),name,icon:'📌',color:(darkMode?palette.dark:palette.light)[4],active:true});setCategories(await db.categories.toArray());setNewCategoryName('');showGratitude('دسته‌بندی اضافه شد');}
  async function savePreferences(patch:Partial<AppSettings>){const current=await db.settings.get('main');await db.settings.put({id:'main',value:{...DEFAULT_SETTINGS,...current?.value,...patch}});}
- async function changePalette(next:string){setPaletteId(next);await savePreferences({paletteId:next});}
- async function changeThemeMode(next:boolean){setDarkMode(next);await savePreferences({darkMode:next});}
- async function renameCategory(c:Category){const name=prompt('نام جدید دسته‌بندی',c.name)?.trim();if(!name||name===c.name)return;await db.categories.update(c.id,{name});setCategories(await db.categories.toArray());setToast('نام دسته‌بندی تغییر کرد');}
- async function toggleCategory(c:Category){await db.categories.update(c.id,{active:!c.active});setCategories(await db.categories.toArray());setToast(c.active?'دسته‌بندی غیرفعال شد':'دسته‌بندی فعال شد');}
- async function updateMarketPrice(a:InvestmentAsset){const p=parseGroupedAmount(marketPrice);if(!(p>0))return;await db.assets.update(a.id,{currentPrice:p});setAssets(await db.assets.toArray());setMarketPrice('');setToast('قیمت روز ذخیره شد');}
- async function exportBackup(){const data={format:'samsont-finance-backup',schemaVersion:5,currency:'IRR',exportedAt:new Date().toISOString(),transactions,categories,assets,trades,bankEvents,bankStatementRows,settings:{messagesEnabled,accountingMethod,paletteId,darkMode,currency:'IRR'}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});download(blob,`samsont-backup-${todayIso()}.json`);}
+ async function changePalette(next:string){setPaletteId(next);await savePreferences({paletteId:next});showGratitude('رنگ‌بندی ذخیره شد.');}
+ async function changeThemeMode(next:boolean){setDarkMode(next);await savePreferences({darkMode:next});showGratitude('حالت نمایش ذخیره شد.');}
+ async function renameCategory(c:Category){const name=prompt('نام جدید دسته‌بندی',c.name)?.trim();if(!name||name===c.name)return;await db.categories.update(c.id,{name});setCategories(await db.categories.toArray());showGratitude('نام دسته‌بندی تغییر کرد');}
+ async function toggleCategory(c:Category){await db.categories.update(c.id,{active:!c.active});setCategories(await db.categories.toArray());showGratitude(c.active?'دسته‌بندی غیرفعال شد':'دسته‌بندی فعال شد');}
+ async function updateMarketPrice(a:InvestmentAsset){const p=parseGroupedAmount(marketPrice);if(!(p>0))return;await db.assets.update(a.id,{currentPrice:p});setAssets(await db.assets.toArray());setMarketPrice('');showGratitude('قیمت روز ذخیره شد');}
+ async function exportBackup(){const data={format:'samsont-finance-backup',schemaVersion:5,currency:'IRR',exportedAt:new Date().toISOString(),transactions,categories,assets,trades,bankEvents,bankStatementRows,settings:{messagesEnabled,accountingMethod,paletteId,darkMode,currency:'IRR'}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});download(blob,`samsont-backup-${todayIso()}.json`);showGratitude('نسخهٔ پشتیبان آماده دانلود است.');}
  async function importBackup(e:ChangeEvent<HTMLInputElement>){
   const input=e.target,file=input.files?.[0];if(!file)return;
   try{
@@ -647,7 +652,7 @@ function App(){
    setAccountingMethod(nextSettings.accountingMethod==='AVERAGE'?'AVERAGE':'FIFO');
    setPaletteId(PALETTES.some(p=>p.id===nextSettings.paletteId)?nextSettings.paletteId:'forest');
    setDarkMode(nextSettings.darkMode??true);
-   setToast('بازیابی اطلاعات انجام شد');
+   showGratitude('بازیابی اطلاعات انجام شد');
   }catch(err){
    setToast(err instanceof Error?err.message:'فایل پشتیبان نامعتبر است؛ اطلاعات فعلی حفظ شد');
   }finally{input.value='';}
@@ -663,38 +668,41 @@ function App(){
    if(Capacitor.isNativePlatform()){
     const saved=await Filesystem.writeFile({path:filename,data:csv,directory:Directory.Cache,encoding:Encoding.UTF8});
     await Share.share({title:'خروجی تراکنش‌های سامسونت',text:'فایل CSV تراکنش‌های مالی سامسونت',files:[saved.uri],dialogTitle:'ذخیره یا ارسال فایل CSV'});
-    setToast('فایل CSV آماده اشتراک‌گذاری است');
+    showGratitude('فایل CSV آماده اشتراک‌گذاری است');
     return;
    }
    if(typeof navigator!=='undefined'&&typeof navigator.share==='function'&&typeof File!=='undefined'){
     const file=new File([blob],filename,{type:'text/csv;charset=utf-8'});
     if(!navigator.canShare||navigator.canShare({files:[file]})){
      await navigator.share({title:'خروجی تراکنش‌های سامسونت',files:[file]});
+     showGratitude('فایل CSV آماده اشتراک‌گذاری است');
      return;
     }
    }
    download(blob,filename);
-   setToast('فایل CSV آماده دانلود شد');
+   showGratitude('فایل CSV آماده دانلود شد');
   }catch(error){
    if(error instanceof Error&&/cancel|abort/i.test(error.name+' '+error.message))return;
-   try{download(blob,filename);setToast('اشتراک‌گذاری در دسترس نبود؛ دانلود فایل آغاز شد');}
+   try{download(blob,filename);showGratitude('اشتراک‌گذاری در دسترس نبود؛ دانلود فایل آغاز شد');}
    catch{setToast('ساخت فایل CSV ناموفق بود؛ دوباره تلاش کن');}
   }
  }
  async function requestSupport(){
-  const message='سلام، برای استفاده از برنامه سامسونت به پشتیبانی نیاز دارم.\nنسخه برنامه: ۰.۱.۱۲\nلطفاً راهنمایی‌ام کنید.';
+  const message='سلام، برای استفاده از برنامه سامسونت به پشتیبانی نیاز دارم.\nنسخه برنامه: ۰.۱.۱۵\nلطفاً راهنمایی‌ام کنید.';
   try{
    if(Capacitor.isNativePlatform()){
     await Share.share({title:'درخواست پشتیبانی سامسونت',text:message,dialogTitle:'ارسال درخواست پشتیبانی'});
+    showGratitude('درخواست پشتیبانی آماده ارسال شد.');
     return;
    }
    if(typeof navigator!=='undefined'&&typeof navigator.share==='function'){
     await navigator.share({title:'درخواست پشتیبانی سامسونت',text:message});
+    showGratitude('درخواست پشتیبانی آماده ارسال شد.');
     return;
    }
    if(navigator.clipboard?.writeText){
     await navigator.clipboard.writeText(message);
-    setToast('متن درخواست پشتیبانی کپی شد؛ آن را برای پشتیبانی ارسال کن');
+    showGratitude('متن درخواست پشتیبانی کپی شد؛ آن را برای پشتیبانی ارسال کن');
     return;
    }
    setToast('امکان بازکردن مسیر اشتراک‌گذاری وجود ندارد');
@@ -704,6 +712,7 @@ function App(){
   }
  }
  if(!ready)return <div className="loading"><div className="brand-mark"><img src="./logo-transparent.png" alt=""/></div><h2>سامسونت</h2>{startupError?<><p className="startup-error">{startupError}</p><button className="primary-btn" type="button" onClick={()=>window.location.reload()}>تلاش دوباره</button><small className="hint">برنامه را حذف نکن و داده‌های آن را پاک نکن.</small></>:<p>در حال آماده‌سازی فضای مالی تو…</p>}</div>;
+ const pendingBankEvents=bankEvents.filter(event=>event.status==='pending'||event.status==='needs_review');
  const visibleTransactions=transactions.filter(t=>`${t.source||''} ${t.counterparty||''} ${t.note||''} ${categories.find(c=>c.id===t.categoryId)?.name||''}`.toLowerCase().includes(search.toLowerCase()));
  return <div className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><img src="./logo-transparent.png" alt=""/></div><div><b>سامسونت</b><small>دفتر مالی شخصی</small></div></div><div className="side-label">فضای مالی</div><button className={tab==='home'?'nav active':'nav'} onClick={()=>setTab('home')}><LayoutDashboard/> ثبت روزانه</button><button className={tab==='history'?'nav active':'nav'} onClick={()=>setTab('history')}><ReceiptText/> تراکنش‌ها</button><button className={tab==='invest'?'nav active':'nav'} onClick={()=>setTab('invest')}><ChartNoAxesCombined/> سرمایه‌گذاری</button><button className={tab==='bank'?'nav active':'nav'} onClick={()=>setTab('bank')}><BellRing/> اعلان‌های بلو {bankEvents.filter(event=>event.status==='pending'||event.status==='needs_review').length>0&&<span className="bank-nav-count">{bankEvents.filter(event=>event.status==='pending'||event.status==='needs_review').length.toLocaleString('fa-IR')}</span>}</button><div className="side-bottom"><button className={tab==='settings'?'nav active':'nav'} onClick={()=>setTab('settings')}><Settings/> تنظیمات و پشتیبان</button><div className="privacy-card"><span className="privacy-dot"/> اطلاعاتت روی همین دستگاه ذخیره می‌شود.<small>Local-first · Offline ready</small></div></div></aside>
  <main className="main"><header className="topbar"><div><div className="eyebrow">PERSONAL FINANCE / ۱۴۰۵</div><h1>{tab==='home'?'ثبت روزانه':tab==='history'?'دفتر تراکنش‌ها':tab==='invest'?'سبد سرمایه‌گذاری':tab==='bank'?'اعلان‌های بانکی':'تنظیمات برنامه'}</h1></div><div className="top-actions"><span className="today-chip"><CalendarDays size={15}/>{toJalaliLabel(todayIso())}</span><div className="avatar">S</div></div></header>
@@ -793,8 +802,8 @@ function App(){
 
  <div className="panel bank-queue-panel">
   <div className="panel-heading"><div><span className="eyebrow">LOCAL REVIEW QUEUE</span><h3>صندوق تراکنش‌های بانکی</h3></div><span className="live-dot">{bankEvents.filter(event=>event.status==="pending"||event.status==="needs_review").length.toLocaleString("fa-IR")} مورد منتظر بررسی</span></div>
-  {bankEvents.length===0?<Empty text="هنوز اعلانی از بلو دریافت نشده است. پس از فعال‌سازی دسترسی، اعلان‌های بعدی در این قسمت ظاهر می‌شوند."/>:
-   <div className="bank-event-list">{bankEvents.map(event=>
+  {pendingBankEvents.length===0?<Empty text="اعلان در انتظار بررسی وجود ندارد. اعلان‌های جدید بلو در این قسمت نمایش داده می‌شوند."/>:
+   <div className="bank-event-list">{pendingBankEvents.map(event=>
     event.status==="pending"||event.status==="needs_review"
      ? <BluPendingReviewCard key={event.id} event={event} categories={categories} onConfirm={recordBankEvent} onIgnore={ignoreBankEvent}/>
      : <article className="bank-event" key={event.id}>
@@ -815,7 +824,7 @@ function App(){
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">DATA CONTROL</span><h3>پشتیبان‌گیری و بازیابی</h3></div></div><p className="muted">اطلاعات روی همین دستگاه نگهداری می‌شود. برای جلوگیری از ازدست‌رفتن داده‌ها، مرتباً نسخه پشتیبان بگیر.</p><div className="settings-actions"><button className="primary-btn" onClick={exportBackup}><Download size={17}/> دریافت پشتیبان JSON</button><button className="secondary-btn" type="button" onClick={()=>void exportCsv()}><FileSpreadsheet size={17}/> دریافت / اشتراک‌گذاری CSV</button><label className="secondary-btn file-label"><Plus size={17}/> بازیابی پشتیبان JSON<input type="file" accept="application/json" onChange={importBackup}/></label></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">BLU BANK CONNECTION</span><h3>اتصال به بلوبانک</h3></div><BellRing size={18}/></div><p className="muted">در نسخهٔ اندروید، سامسونت اعلان‌های تراکنش بلو را به‌صورت خودکار و فقط روی همین دستگاه دریافت می‌کند. برای اعلان‌های ازدست‌رفته، گزارش رسمی بانک بعداً برای تطبیق استفاده می‌شود.</p><div className="setting-line"><span><b>وضعیت دسترسی اعلان‌ها</b><small>مجوز را خودت از تنظیمات ویژهٔ اندروید فعال می‌کنی.</small></span><b className={bluAccess?'status-ok':'muted'}>{Capacitor.getPlatform()!=='android'?'فقط نسخه اندروید':bluAccess?(bluListenerConnected?'فعال و متصل':'مجوز فعال؛ سرویس هنوز متصل نشده'):'فعال نشده'}</b></div><div className="settings-actions"><button className="primary-btn" type="button" onClick={()=>void openBluAccessSettings()}>تنظیم دسترسی اعلان‌ها</button><button className="secondary-btn" type="button" onClick={()=>setTab('bank')}>باز کردن صندوق اعلان‌های بلو</button></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">HELP & SUPPORT</span><h3>پشتیبانی سامسونت</h3></div></div><p className="muted">برای دریافت راهنمایی، درخواست پشتیبانی را از طریق پیام‌رسان یا برنامه ایمیل گوشی به اشتراک بگذار.</p><div className="settings-actions"><button className="primary-btn" type="button" onClick={requestSupport}><MessageCircle size={17}/> درخواست پشتیبانی</button></div></div>
- <div className="panel"><div className="panel-heading"><div><span className="eyebrow">PREFERENCES</span><h3>ترجیحات برنامه</h3></div></div><label className="setting-line"><span><b>پیام‌های شکرگزاری</b><small>یادآوری شکر نعمت‌ها پس از ثبت تراکنش</small></span><input type="checkbox" checked={messagesEnabled} onChange={async e=>{setMessagesEnabled(e.target.checked);await savePreferences({messagesEnabled:e.target.checked});}}/></label><div className="setting-line"><span><b>روش محاسبه بهای تمام‌شده</b><small>مبنای محاسبه سود و زیان معاملات فروش</small></span><select className="period-select" value={accountingMethod} onChange={async e=>{const next=e.target.value as 'FIFO'|'AVERAGE';setAccountingMethod(next);await savePreferences({accountingMethod:next});}}><option value="FIFO">FIFO</option><option value="AVERAGE">میانگین موزون</option></select></div><div className="accounting-method-help" aria-live="polite">{accountingMethod==="FIFO"?<><b>FIFO — اولین خرید، اولین فروش</b><p>در هر فروش، سامسونت بهای واحدها را از قدیمی‌ترین خریدهایی که هنوز در موجودی باقی مانده‌اند محاسبه می‌کند. کارمزد و مالیات خرید به بهای همان خرید اضافه می‌شود و کارمزد و مالیات فروش از مبلغ فروش کسر می‌شود.</p><small>مثال بدون کارمزد: ۱۰ واحد با قیمت ۱۰۰ و سپس ۱۰ واحد با قیمت ۱۵۰ می‌خری. با فروش ۱۰ واحد، بهای تمام‌شدهٔ فروش ۱٬۰۰۰ است؛ چون خرید اول مصرف می‌شود.</small></>:<><b>میانگین موزون متحرک</b><p>پیش از هر فروش، سامسونت بهای دفتری کل موجودی را بر تعداد واحدهای باقی‌مانده تقسیم می‌کند و بهای فروش را با همین میانگین محاسبه می‌کند. هر خرید جدید، با احتساب کارمزد و مالیات، میانگین موجودی را تغییر می‌دهد.</p><small>مثال بدون کارمزد: ۱۰ واحد با قیمت ۱۰۰ و سپس ۱۰ واحد با قیمت ۱۵۰ می‌خری. میانگین هر واحد ۱۲۵ می‌شود؛ پس فروش ۱۰ واحد، بهای تمام‌شدهٔ ۱٬۲۵۰ خواهد داشت.</small></>}</div><div className="setting-line"><span><b>حداقل تاریخ قابل ثبت</b><small>۱۹ اردیبهشت ۱۴۰۵</small></span><b>۱۴۰۵/۰۲/۱۹</b></div><div className="setting-line"><span><b>واحد پول</b><small>واحد استاندارد تراکنش‌ها و دارایی‌های سامسونت</small></span><b>ریال (IRR)</b></div><div className="setting-line"><span><b>ذخیره‌سازی</b><small>IndexedDB روی همین دستگاه</small></span><span className="status-ok">فعال</span></div></div>
+ <div className="panel"><div className="panel-heading"><div><span className="eyebrow">PREFERENCES</span><h3>ترجیحات برنامه</h3></div></div><label className="setting-line"><span><b>پیام‌های شکرگزاری</b><small>یادآوری شکر نعمت‌ها پس از ثبت تراکنش</small></span><input type="checkbox" checked={messagesEnabled} onChange={async e=>{const enabled=e.target.checked;setMessagesEnabled(enabled);await savePreferences({messagesEnabled:enabled});setToast(randomActionMessage());}}/></label><div className="setting-line"><span><b>روش محاسبه بهای تمام‌شده</b><small>مبنای محاسبه سود و زیان معاملات فروش</small></span><select className="period-select" value={accountingMethod} onChange={async e=>{const next=e.target.value as 'FIFO'|'AVERAGE';setAccountingMethod(next);await savePreferences({accountingMethod:next});showGratitude('روش محاسبه ذخیره شد.');}}><option value="FIFO">FIFO</option><option value="AVERAGE">میانگین موزون</option></select></div><div className="accounting-method-help" aria-live="polite">{accountingMethod==="FIFO"?<><b>FIFO — اولین خرید، اولین فروش</b><p>در هر فروش، سامسونت بهای واحدها را از قدیمی‌ترین خریدهایی که هنوز در موجودی باقی مانده‌اند محاسبه می‌کند. کارمزد و مالیات خرید به بهای همان خرید اضافه می‌شود و کارمزد و مالیات فروش از مبلغ فروش کسر می‌شود.</p><small>مثال بدون کارمزد: ۱۰ واحد با قیمت ۱۰۰ و سپس ۱۰ واحد با قیمت ۱۵۰ می‌خری. با فروش ۱۰ واحد، بهای تمام‌شدهٔ فروش ۱٬۰۰۰ است؛ چون خرید اول مصرف می‌شود.</small></>:<><b>میانگین موزون متحرک</b><p>پیش از هر فروش، سامسونت بهای دفتری کل موجودی را بر تعداد واحدهای باقی‌مانده تقسیم می‌کند و بهای فروش را با همین میانگین محاسبه می‌کند. هر خرید جدید، با احتساب کارمزد و مالیات، میانگین موجودی را تغییر می‌دهد.</p><small>مثال بدون کارمزد: ۱۰ واحد با قیمت ۱۰۰ و سپس ۱۰ واحد با قیمت ۱۵۰ می‌خری. میانگین هر واحد ۱۲۵ می‌شود؛ پس فروش ۱۰ واحد، بهای تمام‌شدهٔ ۱٬۲۵۰ خواهد داشت.</small></>}</div><div className="setting-line"><span><b>حداقل تاریخ قابل ثبت</b><small>۱۹ اردیبهشت ۱۴۰۵</small></span><b>۱۴۰۵/۰۲/۱۹</b></div><div className="setting-line"><span><b>واحد پول</b><small>واحد استاندارد تراکنش‌ها و دارایی‌های سامسونت</small></span><b>ریال (IRR)</b></div><div className="setting-line"><span><b>ذخیره‌سازی</b><small>IndexedDB روی همین دستگاه</small></span><span className="status-ok">فعال</span></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORIES</span><h3>دسته‌بندی هزینه‌ها</h3></div></div><form className="asset-form" onSubmit={addCategory}><input className="field" placeholder="نام دسته‌بندی جدید" value={newCategoryName} onChange={e=>setNewCategoryName(e.target.value)}/><button className="primary-btn"><Plus size={16}/> افزودن</button></form>{categories.map(c=><div className="category-row" key={c.id}><span>{c.icon}</span><b>{c.name}</b><span className={c.active?'status-ok':'muted'}>{c.active?'فعال':'غیرفعال'}</span><button className="mini-action" onClick={()=>renameCategory(c)}>ویرایش</button><button className="mini-action" onClick={()=>toggleCategory(c)}>{c.active?'غیرفعال':'فعال'}</button></div>)}</div>
  </section>}
  <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۱۴</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
