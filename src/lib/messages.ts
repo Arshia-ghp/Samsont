@@ -100,3 +100,10 @@ export function randomMessage(kind:'income'|'deposit'|'expense'){
  const list=gratitudeMessages[kind];
  return list[Math.floor(Math.random()*list.length)];
 }
+
+
+/** Pick one unchanged gratitude message for general successful app actions. */
+export function randomActionMessage(){
+ const messages=[...gratitudeMessages.income,...gratitudeMessages.deposit,...gratitudeMessages.expense];
+ return messages[Math.floor(Math.random()*messages.length)];
+}
