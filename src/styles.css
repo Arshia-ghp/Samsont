@@ -113,3 +113,81 @@ body{background:radial-gradient(ellipse at 75% -20%,var(--primary-soft) 0,transp
 .blu-guide-step>b{font-size:12px;color:var(--text)}
 .blu-guide-step>p{margin:0;color:var(--muted);font-size:11px;line-height:2}
 .blu-permission-guide .hint{line-height:2}
+
+
+/* Samsont UI refinement: clearer dark surfaces, bank queue priority and modern palettes */
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] .stat-card {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--panel) 94%, var(--primary) 6%), var(--panel)) !important;
+  border-color: color-mix(in srgb, var(--line) 76%, var(--primary) 24%) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .18);
+}
+html[data-theme="dark"] .field,
+html[data-theme="dark"] .main input,
+html[data-theme="dark"] .main select,
+html[data-theme="dark"] .main textarea,
+html[data-theme="dark"] .kind-switch,
+html[data-theme="dark"] .category {
+  border-color: color-mix(in srgb, var(--line) 78%, var(--primary) 22%) !important;
+}
+html[data-theme="dark"] .panel-heading {
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 82%, var(--primary) 18%);
+}
+.bank-page[data-blu-access="enabled"] > .bank-queue-panel { order: 1; }
+.bank-page[data-blu-access="enabled"] > .bank-statement-review-panel { order: 2; }
+.bank-page[data-blu-access="enabled"] > .bank-connect-panel { order: 3; }
+.bank-page[data-blu-access="enabled"] > .bank-statement-panel { order: 4; }
+.bank-queue-panel {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--line)) !important;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--primary-soft) 42%, var(--panel)), var(--panel) 68%) !important;
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.bank-queue-panel .panel-heading h3 { font-weight: 800; }
+.bank-connect-panel,
+.bank-statement-panel,
+.bank-statement-review-panel { transition: border-color .2s ease, box-shadow .2s ease; }
+.bank-page .settings-actions { gap: 10px; }
+.bank-page .settings-actions > * { min-height: 40px; }
+.palette-option { transition: border-color .18s ease, background .18s ease, transform .18s ease; }
+.palette-option:hover { transform: translateY(-1px); border-color: var(--primary); }
+.palette-option:focus-visible,
+.theme-mode-switch button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+@media(max-width:760px) {
+  .bank-page[data-blu-access="enabled"] > .bank-queue-panel { order: 1; }
+  .bank-page[data-blu-access="enabled"] > .bank-statement-review-panel { order: 2; }
+  .bank-page[data-blu-access="enabled"] > .bank-connect-panel { order: 3; }
+  .bank-page[data-blu-access="enabled"] > .bank-statement-panel { order: 4; }
+  .bank-page .panel-heading { align-items: flex-start; }
+}
+
+
+/* Form validation visibility for inline Blu review */
+.bank-review-error { display: block; color: var(--red); font-size: 10px; line-height: 1.8; margin-top: 5px; }
+.bank-review-field > span { color: var(--muted); font-weight: 700; }
+.bank-review-form .field:focus { border-color: var(--primary) !important; box-shadow: 0 0 0 2px var(--primary-soft); }
+
+
+/* Home overview metrics and user-defined analysis date window */
+.stat-card { display: flex; flex-direction: column; min-height: 150px; }
+.stat-card .stat-icon { flex: 0 0 auto; }
+.stat-card>span { color: var(--text) !important; font-weight: 750; }
+.stat-card>b { font-size: clamp(13px, 1.15vw, 17px); line-height: 1.65; overflow-wrap: anywhere; }
+.stat-card .stat-detail { display: block; color: var(--muted) !important; font-size: 9px; line-height: 1.8; margin-top: 5px; }
+.analysis-range-panel { margin-bottom: 18px; border-color: color-mix(in srgb, var(--primary) 36%, var(--line)); }
+.analysis-range-panel .panel-heading { margin-bottom: 12px; }
+.analysis-date-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.analysis-date-fields label { display: grid; gap: 7px; color: var(--muted); font-size: 10px; font-weight: 700; }
+.analysis-date-fields .field { font-size: 13px; }
+.analysis-date-error { color: var(--red); display: block; font-size: 10px; line-height: 1.9; margin-top: 10px; }
+.analysis-range-panel .hint { margin-top: 8px; }
+@media(max-width:760px) {
+ .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+ .stat-card { min-height: 145px; padding: 14px; }
+ .stat-card>b { font-size: 13px; white-space: normal; }
+ .stat-card .stat-detail { font-size: 9px; }
+ .analysis-date-fields { grid-template-columns: 1fr; }
+}
