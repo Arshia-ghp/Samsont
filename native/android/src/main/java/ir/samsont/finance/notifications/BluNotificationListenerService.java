@@ -18,6 +18,39 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class BluNotificationListenerService extends NotificationListenerService {
+    private static volatile boolean listenerConnected = false;
+
+    public static boolean isListenerConnected() {
+        return listenerConnected;
+    }
+
+    @Override
+    public void onListenerConnected() {
+        super.onListenerConnected();
+        listenerConnected = true;
+        try {
+            StatusBarNotification[] active = getActiveNotifications();
+            if (active != null) {
+                for (StatusBarNotification notification : active) {
+                    captureBluNotification(notification);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Future posted notifications are still received through onNotificationPosted.
+        }
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        listenerConnected = false;
+        super.onListenerDisconnected();
+    }
+
+    @Override
+    public void onDestroy() {
+        listenerConnected = false;
+        super.onDestroy();
+    }
     private static final String BLU_PACKAGE = "com.samanpr.blu";
     private static final Pattern MONEY_PATTERN =
         Pattern.compile("([0-9][0-9,٬،.٫]*)\\s*ریال");
@@ -28,6 +61,10 @@ public class BluNotificationListenerService extends NotificationListenerService 
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
+        captureBluNotification(sbn);
+    }
+
+    private void captureBluNotification(StatusBarNotification sbn) {
         if (sbn == null || !BLU_PACKAGE.equals(sbn.getPackageName())) {
             // Do not inspect or persist notifications from any other application.
             return;

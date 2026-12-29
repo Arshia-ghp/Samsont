@@ -1,5 +1,9 @@
 import type { Transaction } from './types';
 export interface LedgerSummary { income:number; expense:number; deposits:number; net:number; }
+
+export function sortTransactionsNewestFirst(items: Transaction[]): Transaction[] {
+ return [...items].sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt.localeCompare(a.createdAt)||b.id.localeCompare(a.id));
+}
 export function summarizeTransactions(items:Transaction[],from:string,to:string):LedgerSummary {
  const rows=items.filter(x=>x.date>=from&&x.date<=to);
  const sum=(kind:Transaction['kind'])=>rows.filter(x=>x.kind===kind).reduce((a,x)=>a+x.amount,0);

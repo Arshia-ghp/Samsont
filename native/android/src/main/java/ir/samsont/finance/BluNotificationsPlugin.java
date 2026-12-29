@@ -16,6 +16,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
 
+import ir.samsont.finance.notifications.BluNotificationListenerService;
+
 @CapacitorPlugin(name = "BluNotifications")
 public class BluNotificationsPlugin extends Plugin {
 
@@ -32,6 +34,7 @@ public class BluNotificationsPlugin extends Plugin {
 
         JSObject result = new JSObject();
         result.put("enabled", enabled);
+        result.put("connected", BluNotificationListenerService.isListenerConnected());
         call.resolve(result);
     }
 

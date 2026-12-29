@@ -5,7 +5,7 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { db, initializeDatabase } from './db/database';
 import type { AppSettings, Category, InvestmentAsset, InvestmentTrade, Transaction, TransactionKind } from './domain/types';
-import { categoryTotals, incomeSourceStats, summarizeTransactions } from './domain/ledger';
+import { categoryTotals, incomeSourceStats, summarizeTransactions, sortTransactionsNewestFirst } from './domain/ledger';
 import { parseSmartEntry } from './domain/smart-entry';
 import { calculatePosition, unrealizedPnl } from './domain/investments';
 import { MIN_DATE, todayIso, toJalaliLabel, toIsoFromJalali, getPersianRange } from './lib/date';
@@ -45,7 +45,7 @@ function readableText(hex:string){const l=luminance(hex),dark='#17231D';const da
 function hexWithAlpha(hex:string,alpha:number){const n=Number.parseInt(hex.replace('#',''),16);return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+alpha+')';}
 function App(){
  const [startupError,setStartupError]=useState('');
- const [ready,setReady]=useState(false),[tab,setTab]=useState<Tab>('home'),[transactions,setTransactions]=useState<Transaction[]>([]),[categories,setCategories]=useState<Category[]>([]),[assets,setAssets]=useState<InvestmentAsset[]>([]),[trades,setTrades]=useState<InvestmentTrade[]>([]),[bankEvents,setBankEvents]=useState<BluBankEvent[]>([]),[bankStatementRows,setBankStatementRows]=useState<BluStatementRow[]>([]),[bluAccess,setBluAccess]=useState<boolean|null>(null);
+ const [ready,setReady]=useState(false),[tab,setTab]=useState<Tab>('home'),[transactions,setTransactions]=useState<Transaction[]>([]),[categories,setCategories]=useState<Category[]>([]),[assets,setAssets]=useState<InvestmentAsset[]>([]),[trades,setTrades]=useState<InvestmentTrade[]>([]),[bankEvents,setBankEvents]=useState<BluBankEvent[]>([]),[bankStatementRows,setBankStatementRows]=useState<BluStatementRow[]>([]),[bluAccess,setBluAccess]=useState<boolean|null>(null),[bluListenerConnected,setBluListenerConnected]=useState(false);
  const [period,setPeriod]=useState<Period>('month'),[toast,setToast]=useState(''),[search,setSearch]=useState(''),[kind,setKind]=useState<TransactionKind>('expense'),[amount,setAmount]=useState(''),[date,setDate]=useState(todayIso()),[dateText,setDateText]=useState(toJalaliLabel(todayIso())),[categoryId,setCategoryId]=useState('food'),[source,setSource]=useState(''),[counterparty,setCounterparty]=useState(''),[note,setNote]=useState(''),[newCategoryName,setNewCategoryName]=useState(''),[messagesEnabled,setMessagesEnabled]=useState(true),[accountingMethod,setAccountingMethod]=useState<'FIFO'|'AVERAGE'>('FIFO'),[paletteId,setPaletteId]=useState('forest'),[darkMode,setDarkMode]=useState(true),[editing,setEditing]=useState<string|null>(null),[smartText,setSmartText]=useState('');
  const [assetName,setAssetName]=useState(''),[assetKind,setAssetKind]=useState<'stock'|'gold'|'other'>('stock'),[assetUnit,setAssetUnit]=useState('واحد'),[assetId,setAssetId]=useState(''),[renamingAsset,setRenamingAsset]=useState<string|null>(null),[assetNameDraft,setAssetNameDraft]=useState(''),[tradeSide,setTradeSide]=useState<'buy'|'sell'>('buy'),[tradeQty,setTradeQty]=useState(''),[tradePrice,setTradePrice]=useState(''),[tradeFee,setTradeFee]=useState('0'),[tradeTax,setTradeTax]=useState('0'),[tradeDateText,setTradeDateText]=useState(toJalaliLabel(todayIso())),[marketPrice,setMarketPrice]=useState('');
  const [statementPreview,setStatementPreview]=useState<StatementPreview|null>(null),[statementBusy,setStatementBusy]=useState(false);
@@ -69,7 +69,7 @@ function App(){
      db.bankStatementRows.orderBy('date').reverse().toArray()
     ]);
     if(!active)return;
-    setTransactions(t);
+    setTransactions(sortTransactionsNewestFirst(t));
     setSource([...t].filter(row=>row.kind==='income'&&row.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.source||'');
     setCategories(c);
     setAssets(as);
@@ -110,15 +110,15 @@ function App(){
  },[ready]);
  useEffect(()=>{const palette=PALETTES.find(p=>p.id===paletteId)||PALETTES[0];const colors=darkMode?palette.dark:palette.light;const root=document.documentElement;const bg=colors[0],surface=colors[1],card=colors[2],primary=colors[3],accent=colors[4],textColor=colors[5],muted=colors[6];root.style.colorScheme=darkMode?'dark':'light';root.dataset.theme=darkMode?'dark':'light';root.style.setProperty('--bg',bg);root.style.setProperty('--surface',surface);root.style.setProperty('--card',card);root.style.setProperty('--panel',surface);root.style.setProperty('--panel2',card);root.style.setProperty('--primary',primary);root.style.setProperty('--accent',primary);root.style.setProperty('--gold',accent);root.style.setProperty('--text',textColor);root.style.setProperty('--muted',muted);root.style.setProperty('--on-primary',readableText(primary));root.style.setProperty('--primary-soft',hexWithAlpha(primary,.16));root.style.setProperty('--accent-soft',hexWithAlpha(accent,.18));root.style.setProperty('--line',hexWithAlpha(muted,.27));root.style.setProperty('--green',darkMode?'#4adea0':'#287A56');root.style.setProperty('--red',darkMode?'#fb7185':'#B6445A');},[paletteId,darkMode]);
  const [from,to]=range(period);const summary=useMemo(()=>summarizeTransactions(transactions,from,to),[transactions,from,to]);const cats=useMemo(()=>categoryTotals(transactions,from,to),[transactions,from,to]);const incomeStats=useMemo(()=>incomeSourceStats(transactions,from,to),[transactions,from,to]);const incomeSources=useMemo(()=>{const seen=new Set<string>();return [...transactions].filter(t=>t.kind==='income'&&t.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(t=>t.source!.trim()).filter(s=>{const key=s.toLocaleLowerCase('fa-IR');if(seen.has(key))return false;seen.add(key);return true;});},[transactions]);
-  async function refresh(){const [t,c,as,tr,be,bsr]=await Promise.all([db.transactions.orderBy('date').reverse().toArray(),db.categories.toArray(),db.assets.toArray(),db.trades.toArray(),db.bankEvents.orderBy('receivedAt').reverse().toArray(),db.bankStatementRows.orderBy('date').reverse().toArray()]);setTransactions(t);setCategories(c);setAssets(as);setTrades(tr);setBankEvents(be);setBankStatementRows(bsr);}
+  async function refresh(){const [t,c,as,tr,be,bsr]=await Promise.all([db.transactions.orderBy('date').reverse().toArray(),db.categories.toArray(),db.assets.toArray(),db.trades.toArray(),db.bankEvents.orderBy('receivedAt').reverse().toArray(),db.bankStatementRows.orderBy('date').reverse().toArray()]);setTransactions(sortTransactionsNewestFirst(t));setCategories(c);setAssets(as);setTrades(tr);setBankEvents(be);setBankStatementRows(bsr);}
 
  async function syncBluNotifications(showMessage=false){
-  if(Capacitor.getPlatform()!=='android'){setBluAccess(false);setBankEvents(await db.bankEvents.orderBy('receivedAt').reverse().toArray());return;}
+  if(Capacitor.getPlatform()!=='android'){setBluAccess(false);setBluListenerConnected(false);setBankEvents(await db.bankEvents.orderBy('receivedAt').reverse().toArray());return;}
   if(bluSyncLock.current)return;
   bluSyncLock.current=true;
   try{
    const access=await BluNotifications.hasAccess();
-   setBluAccess(access.enabled);
+   setBluAccess(access.enabled);setBluListenerConnected(Boolean(access.connected));
    if(access.enabled)setBluSetupOpen(false);
    if(access.enabled){
     const response=await BluNotifications.getPendingNotifications();
@@ -174,7 +174,7 @@ function App(){
   if(Capacitor.getPlatform()!=='android'){setToast('خواندن اعلان‌ها فقط در نسخهٔ اندروید امکان‌پذیر است.');return;}
   try{
    const access=await BluNotifications.hasAccess();
-   setBluAccess(access.enabled);
+   setBluAccess(access.enabled);setBluListenerConnected(Boolean(access.connected));
    if(access.enabled){setToast('دسترسی اعلان‌های بلو از قبل فعال است.');return;}
    setBluSetupOpen(true);
   }catch{setBluSetupOpen(true);setToast('وضعیت دسترسی خوانده نشد؛ راهنمای فعال‌سازی را دنبال کن.');}
@@ -190,7 +190,7 @@ function App(){
  async function verifyBluAccess(){
   try{
    const access=await BluNotifications.hasAccess();
-   setBluAccess(access.enabled);
+   setBluAccess(access.enabled);setBluListenerConnected(Boolean(access.connected));
    if(access.enabled){
     setBluSetupOpen(false);
     await syncBluNotifications(false);
@@ -521,7 +521,54 @@ function App(){
   setToast('اعلان برای ثبت در دفتر مالی نادیده گرفته شد.');
  }
  function applySmartEntry(){const mostRecentIncomeSource=source.trim()||[...transactions].filter(row=>row.kind==='income'&&row.source?.trim()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.source?.trim()||incomeSources[0]||'';const parsed=parseSmartEntry(smartText,incomeSources,mostRecentIncomeSource);if(!parsed){setToast('جمله را واضح‌تر بنویس؛ مثلاً ۲۹۰ هزار ریال درآمد از فروش اپ');return;}setKind(parsed.kind);setAmount(formatGroupedAmount(parsed.amount));setSource(parsed.source);setCounterparty('');setNote('');setSmartText('');setToast(parsed.sourceInferred&&parsed.kind==='income'?`درآمد ${money(parsed.amount)} با منبع «${parsed.source}» تشخیص داده شد`:`مبلغ و نوع تراکنش تشخیص داده شد؛ بررسی کن و ثبت را بزن`);}
- async function saveTransaction(e:FormEvent){e.preventDefault();const n=parseGroupedAmount(amount);if(!Number.isFinite(n)||n<=0){setToast('مبلغ معتبر وارد کن');return;}let transactionDate:string;try{const normalizedDate=dateText.replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString());const parts=normalizedDate.split('/').map(Number);if(parts.length!==3)throw new Error();transactionDate=toIsoFromJalali(parts[0],parts[1],parts[2]);}catch{setToast('تاریخ شمسی را به شکل ۱۴۰۵/۰۲/۱۹ وارد کن');return;}if(transactionDate<MIN_DATE){setToast('ثبت قبل از ۱۹ اردیبهشت ۱۴۰۵ مجاز نیست');return;}setDate(transactionDate);const row:Transaction={id:editing||id(),kind,amount:n,date:transactionDate,createdAt:new Date().toISOString(),categoryId:kind==='expense'?categoryId:undefined,source:kind==='expense'?undefined:(source.trim()||undefined),counterparty:kind==='deposit'?(counterparty.trim()||undefined):undefined,note:note.trim()||undefined};await db.transactions.put(row);setEditing(null);setAmount('');if(kind!=='income')setSource('');setCounterparty('');setNote('');setDate(todayIso());setDateText(toJalaliLabel(todayIso()));await refresh();if(messagesEnabled&&kind!=='transfer')setToast(randomMessage(kind==='expense'?'expense':kind==='deposit'?'deposit':'income'));else setToast('تراکنش ثبت شد');}
+ async function saveTransaction(e:FormEvent){
+  e.preventDefault();
+  const n=parseGroupedAmount(amount);
+  if(!Number.isFinite(n)||n<=0){setToast('مبلغ معتبر وارد کن');return;}
+  let transactionDate:string;
+  try{
+   const normalizedDate=dateText.replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString());
+   const parts=normalizedDate.split('/').map(Number);
+   if(parts.length!==3)throw new Error();
+   transactionDate=toIsoFromJalali(parts[0],parts[1],parts[2]);
+  }catch{setToast('تاریخ شمسی را به شکل ۱۴۰۵/۰۲/۱۹ وارد کن');return;}
+  if(transactionDate<MIN_DATE){setToast('ثبت قبل از ۱۹ اردیبهشت ۱۴۰۵ مجاز نیست');return;}
+  const row:Transaction={
+   id:editing||id(),kind,amount:n,date:transactionDate,createdAt:new Date().toISOString(),
+   categoryId:kind==='expense'?categoryId:undefined,
+   source:kind==='expense'?undefined:(source.trim()||undefined),
+   counterparty:kind==='deposit'?(counterparty.trim()||undefined):undefined,
+   note:note.trim()||undefined
+  };
+  const clearEntry=()=>{
+   setEditing(null);setAmount('');
+   if(kind!=='income')setSource('');
+   setCounterparty('');setNote('');
+   setDate(todayIso());setDateText(toJalaliLabel(todayIso()));
+  };
+  try{
+   await db.transactions.put(row);
+   const persisted=await db.transactions.get(row.id);
+   if(!persisted)throw new Error('ذخیره انجام شد اما رکورد از پایگاه داده قابل خواندن نیست.');
+   const latest=sortTransactionsNewestFirst(await db.transactions.toArray());
+   if(!latest.some(item=>item.id===row.id))throw new Error('رکورد ذخیره شد اما در فهرست بازخوانی‌شده پیدا نشد.');
+   setTransactions(latest);
+   clearEntry();
+   if(messagesEnabled&&kind!=='transfer')setToast(randomMessage(kind==='expense'?'expense':kind==='deposit'?'deposit':'income'));
+   else setToast('تراکنش ثبت شد');
+  }catch(error){
+   let persisted:Transaction|undefined;
+   try{persisted=await db.transactions.get(row.id);}catch{}
+   if(persisted){
+    try{setTransactions(sortTransactionsNewestFirst(await db.transactions.toArray()));}catch{}
+    clearEntry();
+    setToast('تراکنش در حافظه ذخیره شده است، اما بازخوانی کامل دفتر با خطا روبه‌رو شد. بخش تراکنش‌ها را دوباره بررسی کن.');
+   }else{
+    const detail=error instanceof Error?error.message:'خطای ناشناخته در پایگاه داده';
+    setToast('تراکنش ذخیره نشد: '+detail.slice(0,140));
+   }
+  }
+ }
  async function editTransaction(t:Transaction){setEditing(t.id);setKind(t.kind);setAmount(formatGroupedAmount(t.amount));setDate(t.date);setDateText(toJalaliLabel(t.date));setCategoryId(t.categoryId||'food');setSource(t.source||'');setCounterparty(t.counterparty||'');setNote(t.note||'');setTab('home');window.scrollTo({top:0,behavior:'smooth'});}
  async function deleteTransaction(t:Transaction){
   if(!confirm('این تراکنش حذف شود؟'))return;
@@ -643,28 +690,30 @@ function App(){
  <section className="content-grid"><div className="panel transaction-panel"><div className="panel-heading"><div><span className="eyebrow">QUICK ENTRY</span><h3>{editing?'ویرایش تراکنش':'ثبت سریع تراکنش'}</h3></div><span className="live-dot">● آماده ثبت</span></div><form onSubmit={saveTransaction} className="entry-form"><div className="smart-entry"><label className="field-label">ثبت هوشمند با جمله</label><div className="smart-entry-row"><input className="field" value={smartText} onChange={e=>setSmartText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();applySmartEntry();}}} placeholder="مثلاً ۲۹۰ هزار ریال درآمد از فروش اپ"/><button type="button" className="secondary-btn" onClick={applySmartEntry}>تشخیص</button></div><small className="hint">مبلغ و نوع تراکنش را تشخیص می‌دهد؛ منبع آخرین درآمد به‌صورت خودکار حفظ می‌شود و برای ثبت چند دریافت مشابه نیازی به ورود دوباره منبع نیست.</small></div><div className="kind-switch"><button type="button" className={kind==='expense'?'selected expense':''} onClick={()=>setKind('expense')}><ArrowUpRight size={17}/> هزینه</button><button type="button" className={kind==='income'?'selected income':''} onClick={()=>setKind('income')}><ArrowDownLeft size={17}/> درآمد</button><button type="button" className={kind==='deposit'?'selected deposit':''} onClick={()=>setKind('deposit')}><Wallet size={17}/> واریزی غیرِدرآمدی</button><button type="button" className={kind==='transfer'?'selected transfer':''} onClick={()=>setKind('transfer')}><ArrowLeftRight size={17}/> انتقال</button></div><label className="field-label">مبلغ (ریال)</label><div className="amount-wrap"><input type="text" required inputMode="numeric" dir="ltr" autoComplete="off" placeholder="مثلاً 2,900,000" value={amount} onChange={e=>setAmount(formatGroupedAmount(e.target.value))}/><span>ریال</span></div><div className="form-two single-field"><div><label className="field-label">تاریخ</label><input className="field" type="text" inputMode="numeric" dir="ltr" placeholder="۱۴۰۵/۰۲/۱۹" value={dateText} onChange={e=>setDateText(e.target.value.replace(/[^0-9۰-۹/]/g,''))}/><small className="hint">تاریخ شمسی · شروع ثبت از ۱۹ اردیبهشت ۱۴۰۵</small></div></div>{kind==='expense'&&<><label className="field-label">دسته‌بندی هزینه</label><div className="category-grid">{categories.filter(c=>c.active).map(c=><button type="button" key={c.id} onClick={()=>setCategoryId(c.id)} className={categoryId===c.id?'category selected-cat':'category'}><span>{c.icon}</span>{c.name}</button>)}</div></>}{kind==='income'?<><label className="field-label">منبع درآمد</label><input className="field" list="income-source-suggestions" value={source} onChange={e=>setSource(e.target.value)} placeholder="مثلاً فروش اپ، مشاوره، پروژه"/><datalist id="income-source-suggestions">{incomeSources.map(s=><option key={s} value={s}/>)}</datalist>{incomeSources.length>0&&<div className="source-quick-picks"><span className="hint">منابع ثبت‌شده</span>{incomeSources.slice(0,5).map(s=><button type="button" key={s} className={source===s?'source-chip selected':'source-chip'} onClick={()=>setSource(s)}>{s}</button>)}</div>}</>:kind==='deposit'?<><label className="field-label">از چه راهی یا بابت چه چیزی؟</label><input className="field" value={source} onChange={e=>setSource(e.target.value)} placeholder="مثلاً بازپرداخت قرض، برگشت وجه، فروش وسیله"/><label className="field-label">چه کسی پرداخت کرده؟ (اختیاری)</label><input className="field" value={counterparty} onChange={e=>setCounterparty(e.target.value)} placeholder="نام شخص یا مجموعه"/></>:null}<label className="field-label">توضیحات (اختیاری)</label><input className="field" value={note} onChange={e=>setNote(e.target.value)} placeholder="برای چی پرداخت یا دریافت شد؟"/><div className="form-actions"><button className="primary-btn" type="submit"><Plus size={18}/>{editing?'ذخیره تغییرات':'ثبت تراکنش'}</button>{editing&&<button type="button" className="secondary-btn" onClick={()=>{setEditing(null);setAmount('');setNote('');setSource('');setCounterparty('')}}>انصراف</button>}<span className="entry-tip">ثبت سریع · بدون توقف</span></div></form></div>
  <div className="panel report-panel"><div className="panel-heading"><div><span className="eyebrow">SPENDING INSIGHTS</span><h3>تحلیل هزینه‌ها</h3></div><select className="period-select" value={period} onChange={e=>setPeriod(e.target.value as Period)}><option value="day">امروز</option><option value="week">این هفته</option><option value="month">این ماه</option><option value="year">امسال</option></select></div><div className="report-total"><span>مجموع هزینه‌ها</span><b>{money(summary.expense)}</b></div>{cats.length===0?<Empty text="در این بازه هنوز هزینه‌ای ثبت نشده است."/>:<div className="category-bars">{cats.map(x=>{const c=categories.find(z=>z.id===x.categoryId);const pct=summary.expense?x.amount/summary.expense*100:0;return <div className="bar-row" key={x.categoryId}><div className="bar-meta"><span>{c?.icon} {c?.name||'حذف‌شده'}</span><b>{money(x.amount)}</b></div><div className="bar-track"><div className="bar-fill" style={{width:`${pct}%`,background:'var(--gold)'}}/></div></div>})}</div>}</div></section>
  <section className="panel income-report-panel"><div className="panel-heading"><div><span className="eyebrow">INCOME INSIGHTS</span><h3>تحلیل درآمدها</h3></div><select className="period-select" value={period} onChange={e=>setPeriod(e.target.value as Period)}><option value="day">امروز</option><option value="week">این هفته</option><option value="month">این ماه</option><option value="year">امسال</option></select></div><div className="report-total"><span>مجموع درآمد این بازه</span><b>{money(summary.income)}</b></div>{incomeStats.length===0?<Empty text="در این بازه هنوز درآمدی ثبت نشده است."/>:<><div className="income-summary-line"><span>تعداد دریافتی‌ها: <b>{transactions.filter(t=>t.kind==='income'&&t.date>=from&&t.date<=to).length.toLocaleString('fa-IR')}</b></span><span>میانگین هر دریافتی: <b>{money(Math.round(summary.income/Math.max(1,transactions.filter(t=>t.kind==='income'&&t.date>=from&&t.date<=to).length)))}</b></span><span>منبع برتر: <b>{incomeStats[0].source}</b></span></div><div className="income-source-list">{incomeStats.map(s=><div className="income-source-item" key={s.source}><div className="bar-meta"><span>{s.source} <small>({s.count.toLocaleString('fa-IR')} ثبت)</small></span><b>{money(s.total)} · {s.share.toLocaleString('fa-IR',{maximumFractionDigits:1})}٪</b></div><div className="bar-track"><div className="bar-fill" style={{width:s.share+'%',background:'var(--green)'}}/></div><div className="income-source-meta">میانگین هر ثبت: {money(s.average)}</div></div>)}</div></>}</section>
- <section className="panel recent-panel"><div className="panel-heading"><div><span className="eyebrow">LATEST ACTIVITY</span><h3>آخرین تراکنش‌ها</h3></div><button className="text-btn" onClick={()=>setTab('history')}>مشاهده همه ←</button></div><Transactions rows={transactions.filter(t=>t.kind!=='transfer').slice(0,5)} categories={categories} onEdit={editTransaction} onDelete={deleteTransaction}/></section></>}
+ <section className="panel recent-panel"><div className="panel-heading"><div><span className="eyebrow">LATEST ACTIVITY</span><h3>آخرین تراکنش‌ها</h3></div><button className="text-btn" onClick={()=>setTab('history')}>مشاهده همه ←</button></div><Transactions rows={transactions.slice(0,5)} categories={categories} onEdit={editTransaction} onDelete={deleteTransaction}/></section></>}
  {tab==='history'&&<section className="panel history-panel"><div className="panel-heading"><div><span className="eyebrow">TRANSACTION LOG</span><h3>تمام تراکنش‌ها</h3></div><div className="search-box"><Search size={17}/><input placeholder="جست‌وجو در توضیحات و منابع…" value={search} onChange={e=>setSearch(e.target.value)}/></div></div><Transactions rows={visibleTransactions} categories={categories} onEdit={editTransaction} onDelete={deleteTransaction}/></section>}
  {tab==='bank'&&<section className="bank-page">
  <div className="panel bank-connect-panel">
-  <div className="panel-heading"><div><span className="eyebrow">BLU NOTIFICATION READER</span><h3>دریافت خودکار اعلان‌های بلو</h3></div><span className={bluAccess?'status-ok':'muted'}>{bluAccess?'● فعال':'● غیرفعال'}</span></div>
+  <div className="panel-heading"><div><span className="eyebrow">BLU NOTIFICATION READER</span><h3>دریافت خودکار اعلان‌های بلو</h3></div><span className={bluAccess?'status-ok':'muted'}>{bluAccess?(bluListenerConnected?'● فعال و متصل':'● مجوز فعال؛ سرویس در حال اتصال'):'● غیرفعال'}</span></div>
   <p className="muted">سامسونت فقط اعلان‌های برنامهٔ بلو را می‌خواند. اعلان‌ها ابتدا روی همین گوشی ذخیره می‌شوند و پس از انتقال امن به صندوق محلی، از صف موقت اندروید پاک می‌شوند.</p>
   <div className="settings-actions">
    {Capacitor.getPlatform()==='android'&&<button className="primary-btn" type="button" onClick={()=>void showBluPermissionGuide()}>{bluAccess?'بررسی وضعیت دسترسی':'راهنمای فعال‌سازی دسترسی'}</button>}
    <button className="secondary-btn" type="button" onClick={()=>void syncBluNotifications(true)}><RefreshCw size={16}/> بررسی اعلان‌های جدید</button>
   </div>
   {bluSetupOpen&&!bluAccess&&Capacitor.getPlatform()==='android'&&<div className="blu-permission-guide">
-   <div className="blu-guide-step"><b>گام ۱ — اجازهٔ تنظیمات محدودشده</b><p>چون سامسونت با فایل APK نصب شده، اندروید ممکن است دسترسی اعلان‌ها را مسدود کرده باشد. این محدودیت را خود برنامه نمی‌تواند بردارد.</p>
+   <div className="blu-guide-step"><b>گام ۱ — ابتدا تلاش برای فعال‌کردن دسترسی</b><p>صفحهٔ دسترسی اعلان‌ها را باز کن. ردیف «سامسونت» را پیدا کن و روی کلید خاکستری یا خود ردیف بزن. اگر پیام امنیتی اندروید دربارهٔ تنظیمات محدودشده نمایش داده شد، «تأیید / OK» را بزن. این تلاش اولیه لازم است تا گزینهٔ مجازسازی در اطلاعات برنامه ظاهر شود.</p>
+    <button className="primary-btn" type="button" onClick={()=>void openBluAccessSettings()}>بازکردن صفحهٔ دسترسی اعلان‌ها</button>
+   </div>
+   <div className="blu-guide-step"><b>گام ۲ — مجازکردن تنظیمات محدودشده</b><p>حالا به سامسونت برگرد و اطلاعات برنامه را باز کن. در صفحهٔ اطلاعات برنامه، منوی سه‌نقطهٔ بالای صفحه را باز کن و «Allow restricted settings» یا «اجازهٔ تنظیمات محدودشده» را انتخاب و تأیید کن. این گزینه ممکن است پیش از تلاش گام اول اصلاً نمایش داده نشود.</p>
     <button className="secondary-btn" type="button" onClick={()=>void openBluAppDetails()}>بازکردن اطلاعات برنامهٔ سامسونت</button>
-    <small className="hint">در صفحهٔ اطلاعات برنامه، منوی سه‌نقطه را باز کن و «Allow restricted settings» یا «اجازهٔ تنظیمات محدودشده» را انتخاب و تأیید کن.</small>
    </div>
-   <div className="blu-guide-step"><b>گام ۲ — فعال‌کردن دسترسی اعلان‌ها</b><p>بعد از تأیید گام اول، به سامسونت برگرد و صفحهٔ اختصاصی دسترسی اعلان‌ها را باز کن. کلید سامسونت را روشن و پیام تأیید اندروید را قبول کن.</p>
-    <button className="primary-btn" type="button" onClick={()=>void openBluAccessSettings()}>بازکردن صفحهٔ دسترسی اعلان‌های سامسونت</button>
+   <div className="blu-guide-step"><b>گام ۳ — فعال‌کردن دسترسی</b><p>دوباره صفحهٔ دسترسی اعلان‌ها را باز کن و کلید سامسونت را روشن کن. پیام تأیید سیستم را بپذیر.</p>
+    <button className="primary-btn" type="button" onClick={()=>void openBluAccessSettings()}>بازکردن دوبارهٔ صفحهٔ دسترسی</button>
    </div>
-   <div className="blu-guide-step"><b>گام ۳ — بررسی خودکار</b><p>پس از فعال‌سازی به سامسونت برگرد. برنامه وضعیت مجوز را دوباره بررسی می‌کند.</p>
-    <button className="secondary-btn" type="button" onClick={()=>void verifyBluAccess()}>بررسی فعال‌شدن دسترسی</button>
+   <div className="blu-guide-step"><b>گام ۴ — آزمایش اتصال سرویس</b><p>به سامسونت برگرد و وضعیت را بررسی کن. پس از نمایش «فعال و متصل»، یک تراکنش آزمایشی تازه در بلو انجام بده و سپس «بررسی اعلان‌های جدید» را بزن.</p>
+    <button className="secondary-btn" type="button" onClick={()=>void verifyBluAccess()}>بررسی مجوز و اتصال</button>
    </div>
-   <small className="hint">اگر گزینهٔ Allow restricted settings را نمی‌بینی، ابتدا در صفحهٔ دسترسی اعلان‌ها روی کلید خاکستری سامسونت بزن، پیام محدودیت را ببند و دوباره به اطلاعات برنامه برگرد.</small>
+   <small className="hint">اگر در Honor X8b منوی سه‌نقطه هنوز دیده نمی‌شود، مطمئن شو ابتدا کلید خاکستری را در صفحهٔ Notification access لمس کرده‌ای و پیام محدودیت را تأیید کرده‌ای؛ در اندروید ۱۳ به بعد این منو ممکن است فقط پس از همان تلاش ظاهر شود.</small>
   </div>}
   {Capacitor.getPlatform()!=='android'&&<small className="hint">این قابلیت به نسخهٔ اندروید سامسونت نیاز دارد و در نسخهٔ وب فعال نیست.</small>}
  </div>
@@ -750,12 +799,12 @@ function App(){
  {tab==='settings'&&<section className="settings-grid">
  <div className="panel theme-panel"><div className="panel-heading"><div><span className="eyebrow">COLOR & APPEARANCE</span><h3>شخصی‌سازی رنگ‌بندی</h3></div></div><p className="muted">سه پالت هماهنگ و مینیمال، با حالت روشن و تاریک؛ طلایی اشرافی و مشکی مات در کنار ترکیب سرمه‌ای و برنز.</p><div className="theme-mode-switch"><button type="button" className={darkMode?'selected':''} onClick={()=>changeThemeMode(true)}>تاریک</button><button type="button" className={!darkMode?'selected':''} onClick={()=>changeThemeMode(false)}>روشن</button></div><div className="palette-list">{PALETTES.map(p=><button type="button" key={p.id} className={paletteId===p.id?'palette-option selected':'palette-option'} onClick={()=>changePalette(p.id)}><span className="palette-copy"><b>{p.name}</b><small>{darkMode?'حالت تاریک':'حالت روشن'}</small></span><span className="swatches">{p.samples.map((color,i)=><i key={i} style={{background:color}}/>)}</span>{paletteId===p.id&&<span className="palette-check">✓</span>}</button>)}</div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">DATA CONTROL</span><h3>پشتیبان‌گیری و بازیابی</h3></div></div><p className="muted">اطلاعات روی همین دستگاه نگهداری می‌شود. برای جلوگیری از ازدست‌رفتن داده‌ها، مرتباً نسخه پشتیبان بگیر.</p><div className="settings-actions"><button className="primary-btn" onClick={exportBackup}><Download size={17}/> دریافت پشتیبان JSON</button><button className="secondary-btn" type="button" onClick={()=>void exportCsv()}><FileSpreadsheet size={17}/> دریافت / اشتراک‌گذاری CSV</button><label className="secondary-btn file-label"><Plus size={17}/> بازیابی پشتیبان JSON<input type="file" accept="application/json" onChange={importBackup}/></label></div></div>
- <div className="panel"><div className="panel-heading"><div><span className="eyebrow">BLU BANK CONNECTION</span><h3>اتصال به بلوبانک</h3></div><BellRing size={18}/></div><p className="muted">در نسخهٔ اندروید، سامسونت اعلان‌های تراکنش بلو را به‌صورت خودکار و فقط روی همین دستگاه دریافت می‌کند. برای اعلان‌های ازدست‌رفته، گزارش رسمی بانک بعداً برای تطبیق استفاده می‌شود.</p><div className="setting-line"><span><b>وضعیت دسترسی اعلان‌ها</b><small>مجوز را خودت از تنظیمات ویژهٔ اندروید فعال می‌کنی.</small></span><b className={bluAccess?'status-ok':'muted'}>{Capacitor.getPlatform()!=='android'?'فقط نسخه اندروید':bluAccess?'فعال':'فعال نشده'}</b></div><div className="settings-actions"><button className="primary-btn" type="button" onClick={()=>void openBluAccessSettings()}>تنظیم دسترسی اعلان‌ها</button><button className="secondary-btn" type="button" onClick={()=>setTab('bank')}>باز کردن صندوق اعلان‌های بلو</button></div></div>
+ <div className="panel"><div className="panel-heading"><div><span className="eyebrow">BLU BANK CONNECTION</span><h3>اتصال به بلوبانک</h3></div><BellRing size={18}/></div><p className="muted">در نسخهٔ اندروید، سامسونت اعلان‌های تراکنش بلو را به‌صورت خودکار و فقط روی همین دستگاه دریافت می‌کند. برای اعلان‌های ازدست‌رفته، گزارش رسمی بانک بعداً برای تطبیق استفاده می‌شود.</p><div className="setting-line"><span><b>وضعیت دسترسی اعلان‌ها</b><small>مجوز را خودت از تنظیمات ویژهٔ اندروید فعال می‌کنی.</small></span><b className={bluAccess?'status-ok':'muted'}>{Capacitor.getPlatform()!=='android'?'فقط نسخه اندروید':bluAccess?(bluListenerConnected?'فعال و متصل':'مجوز فعال؛ سرویس هنوز متصل نشده'):'فعال نشده'}</b></div><div className="settings-actions"><button className="primary-btn" type="button" onClick={()=>void openBluAccessSettings()}>تنظیم دسترسی اعلان‌ها</button><button className="secondary-btn" type="button" onClick={()=>setTab('bank')}>باز کردن صندوق اعلان‌های بلو</button></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">HELP & SUPPORT</span><h3>پشتیبانی سامسونت</h3></div></div><p className="muted">برای دریافت راهنمایی، درخواست پشتیبانی را از طریق پیام‌رسان یا برنامه ایمیل گوشی به اشتراک بگذار.</p><div className="settings-actions"><button className="primary-btn" type="button" onClick={requestSupport}><MessageCircle size={17}/> درخواست پشتیبانی</button></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">PREFERENCES</span><h3>ترجیحات برنامه</h3></div></div><label className="setting-line"><span><b>پیام‌های شکرگزاری</b><small>یادآوری شکر نعمت‌ها پس از ثبت تراکنش</small></span><input type="checkbox" checked={messagesEnabled} onChange={async e=>{setMessagesEnabled(e.target.checked);await savePreferences({messagesEnabled:e.target.checked});}}/></label><div className="setting-line"><span><b>روش محاسبه بهای تمام‌شده</b><small>مبنای محاسبه سود و زیان معاملات فروش</small></span><select className="period-select" value={accountingMethod} onChange={async e=>{const next=e.target.value as 'FIFO'|'AVERAGE';setAccountingMethod(next);await savePreferences({accountingMethod:next});}}><option value="FIFO">FIFO</option><option value="AVERAGE">میانگین موزون</option></select></div><div className="setting-line"><span><b>حداقل تاریخ قابل ثبت</b><small>۱۹ اردیبهشت ۱۴۰۵</small></span><b>۱۴۰۵/۰۲/۱۹</b></div><div className="setting-line"><span><b>واحد پول</b><small>واحد استاندارد تراکنش‌ها و دارایی‌های سامسونت</small></span><b>ریال (IRR)</b></div><div className="setting-line"><span><b>ذخیره‌سازی</b><small>IndexedDB روی همین دستگاه</small></span><span className="status-ok">فعال</span></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORIES</span><h3>دسته‌بندی هزینه‌ها</h3></div></div><form className="asset-form" onSubmit={addCategory}><input className="field" placeholder="نام دسته‌بندی جدید" value={newCategoryName} onChange={e=>setNewCategoryName(e.target.value)}/><button className="primary-btn"><Plus size={16}/> افزودن</button></form>{categories.map(c=><div className="category-row" key={c.id}><span>{c.icon}</span><b>{c.name}</b><span className={c.active?'status-ok':'muted'}>{c.active?'فعال':'غیرفعال'}</span><button className="mini-action" onClick={()=>renameCategory(c)}>ویرایش</button><button className="mini-action" onClick={()=>toggleCategory(c)}>{c.active?'غیرفعال':'فعال'}</button></div>)}</div>
  </section>}
- <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۱۲</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
+ <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۱۳</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
 }
 function Stat({title,value,icon,tone}:{title:string;value:string;icon:ReactNode;tone:string}){return <div className={`stat-card`}><div className={`stat-icon ${tone}`}>{icon}</div><span>{title}</span><b>{value}</b></div>}
 function Empty({text}:{text:string}){return <div className="empty-state">{text}</div>}
