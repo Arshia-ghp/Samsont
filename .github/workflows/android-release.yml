@@ -3,8 +3,22 @@ name: Samsont Android Release APK
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+    paths:
+      - 'src/**'
+      - 'native/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.ts'
+      - 'vite.config.ts'
+      - '.github/assets/**'
+      - '.github/scripts/**'
+      - '.github/workflows/android-release.yml'
 
 permissions:
   contents: write
