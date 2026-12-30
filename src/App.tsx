@@ -730,6 +730,21 @@ function App(){
  <div className="panel bank-connect-panel">
   <div className="panel-heading"><div><span className="eyebrow">BLU NOTIFICATION READER</span><h3>دریافت خودکار اعلان‌های بلو</h3></div><span className={bluAccess?'status-ok':'muted'}>{bluAccess?(bluListenerConnected?'● فعال و متصل':'● مجوز فعال؛ سرویس در حال اتصال'):'● غیرفعال'}</span></div>
   <p className="muted">سامسونت فقط اعلان‌های برنامهٔ بلو را می‌خواند. اعلان‌ها ابتدا روی همین گوشی ذخیره می‌شوند و پس از انتقال امن به صندوق محلی، از صف موقت اندروید پاک می‌شوند.</p>
+  {Capacitor.getPlatform()==='android'&&bluDiagnostics&&<div className="blu-diagnostics" aria-live="polite">
+   <b>گزارش فنی دریافت اعلان</b>
+   <div className="bank-event-meta">
+    <span>کل اعلان‌های دیده‌شده: {bluDiagnostics.observedCount.toLocaleString('fa-IR')}</span>
+    <span>اعلان‌های بلو: {bluDiagnostics.bluObservedCount.toLocaleString('fa-IR')}</span>
+    <span>ثبت‌شده در صف اندروید: {bluDiagnostics.capturedCount.toLocaleString('fa-IR')}</span>
+    <span>قالب ناشناخته: {bluDiagnostics.unrecognizedCount.toLocaleString('fa-IR')}</span>
+    <span>اعلان بدون متن: {bluDiagnostics.emptyCount.toLocaleString('fa-IR')}</span>
+    <span>تکراری: {bluDiagnostics.duplicateCount.toLocaleString('fa-IR')}</span>
+    <span>خطای ذخیره: {bluDiagnostics.storageErrorCount.toLocaleString('fa-IR')}</span>
+    <span>در صف موقت اندروید: {bluDiagnostics.pendingCount.toLocaleString('fa-IR')}</span>
+    <span>آخرین اعلان بلو: {bluDiagnostics.lastBluNotificationAt>0?new Date(bluDiagnostics.lastBluNotificationAt).toLocaleString('fa-IR'):'هنوز ثبت نشده'}</span>
+   </div>
+   <p className="hint">{bluAccess===false?'دسترسی Notification access هنوز فعال نیست.':!bluListenerConnected?'مجوز فعال است اما سرویس دریافت اندروید هنوز اتصال خود را اعلام نکرده است.':bluDiagnostics.bluObservedCount===0?'سرویس متصل است، اما هنوز هیچ اعلان از بستهٔ بلو به callback سرویس نرسیده است.':bluDiagnostics.capturedCount===0&&bluDiagnostics.unrecognizedCount>0?'اعلان‌های بلو به گوشی رسیده‌اند، اما قالب متنشان شناخته نشده است؛ نتیجهٔ آخر: '+bluDiagnostics.lastOutcome:bluDiagnostics.capturedCount>0?'لایهٔ Native اعلان بلو را دریافت و در صف محلی ثبت کرده است. اگر در صندوق چیزی نمی‌بینی، مشکل در انتقال به دفتر محلی یا نمایش است.':'اعلان بلو دیده شده اما متن کافی برای تشخیص نوع تراکنش نداشته است؛ نتیجهٔ آخر: '+bluDiagnostics.lastOutcome}</p>
+  </div>}
   <div className="settings-actions">
    {Capacitor.getPlatform()==='android'&&<button className="primary-btn" type="button" onClick={()=>void showBluPermissionGuide()}>{bluAccess?'بررسی وضعیت دسترسی':'راهنمای فعال‌سازی دسترسی'}</button>}
    <button className="secondary-btn" type="button" onClick={()=>void syncBluNotifications(true)}><RefreshCw size={16}/> بررسی اعلان‌های جدید</button>
