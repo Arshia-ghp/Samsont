@@ -85,17 +85,17 @@ public final class BluNotificationStore {
         }
     }
 
-    public static boolean enqueue(Context context, JSONObject event) {
+    public static int enqueue(Context context, JSONObject event) {
         synchronized (LOCK) {
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             JSONArray current = readPending(prefs);
             String id = event.optString("id", "");
-            if (id.isEmpty()) return false;
+            if (id.isEmpty()) return -1;
 
             for (int i = 0; i < current.length(); i++) {
                 JSONObject existing = current.optJSONObject(i);
                 if (existing != null && id.equals(existing.optString("id"))) {
-                    return false;
+                    return 0;
                 }
             }
 
@@ -104,7 +104,7 @@ public final class BluNotificationStore {
                 current.remove(0);
             }
             // commit() is intentional: persist before the notification callback returns.
-            return prefs.edit().putString(KEY_PENDING, current.toString()).commit();
+            return prefs.edit().putString(KEY_PENDING, current.toString()).commit() ? 1 : -1;
         }
     }
 
