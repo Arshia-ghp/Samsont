@@ -1,6 +1,7 @@
 package ir.samsont.finance.notifications;
 
 import android.app.Notification;
+import android.content.ComponentName;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
@@ -57,6 +58,12 @@ public class BluNotificationListenerService extends NotificationListenerService 
     public void onListenerDisconnected() {
         listenerConnected = false;
         super.onListenerDisconnected();
+        // Android can temporarily unbind notification listeners. Request a system rebind.
+        try {
+            requestRebind(new ComponentName(this, BluNotificationListenerService.class));
+        } catch (RuntimeException error) {
+            BluNotificationStore.recordOutcome(getApplicationContext(), "rebind_error");
+        }
     }
 
     @Override
@@ -153,11 +160,13 @@ public class BluNotificationListenerService extends NotificationListenerService 
             event.put("parseStatus",
                 amount == null || jalaliDate == null || time == null ? "needs_review" : "parsed");
 
-            boolean saved = BluNotificationStore.enqueue(getApplicationContext(), event);
-            if (saved) {
+            int enqueueResult = BluNotificationStore.enqueue(getApplicationContext(), event);
+            if (enqueueResult > 0) {
                 BluNotificationStore.recordOutcome(getApplicationContext(), "captured");
-            } else {
+            } else if (enqueueResult == 0) {
                 BluNotificationStore.recordOutcome(getApplicationContext(), "duplicate");
+            } else {
+                BluNotificationStore.recordOutcome(getApplicationContext(), "storage_error");
             }
         } catch (JSONException error) {
             BluNotificationStore.recordOutcome(getApplicationContext(), "storage_error");
