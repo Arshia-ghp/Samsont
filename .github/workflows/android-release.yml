@@ -30,6 +30,7 @@ concurrency:
 jobs:
   build-release:
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     steps:
       - name: Checkout full history for the legacy signing certificate
         uses: actions/checkout@v7
