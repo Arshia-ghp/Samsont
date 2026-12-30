@@ -791,6 +791,7 @@ function App(){
     {statementPreview.ambiguousCount>0&&<span>تطبیق مبهم: {statementPreview.ambiguousCount.toLocaleString('fa-IR')}</span>}
    </div>
    <p className="hint status-ok">جمع واریزها، برداشت‌ها و معادلهٔ ماندهٔ ابتدا و انتهای دوره با خلاصهٔ خود بانک تطبیق دارد.</p>
+   {Capacitor.getPlatform()==='android'&&<p className="hint">برای گوشی Honor، از Settings بخش App launch یا راه‌اندازی برنامه‌ها، مدیریت خودکار سامسونت را خاموش و Auto-launch، Secondary launch و Run in background را روشن کن. در Battery optimization نیز سامسونت را از بهینه‌سازی باتری مستثنا کن و کارت برنامه را در صفحهٔ برنامه‌های اخیر قفل کن.</p>}
    <div className="settings-actions">
     <button className="primary-btn" type="button" disabled={statementBusy||statementPreview.newCount===0} onClick={()=>void importBluStatement()}><FileSpreadsheet size={16}/> تطبیق و ثبت ردیف‌های جدید</button>
     <button className="secondary-btn" type="button" disabled={statementBusy} onClick={()=>setStatementPreview(null)}>لغو پیش‌نمایش</button>
