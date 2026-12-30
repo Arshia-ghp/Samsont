@@ -1,7 +1,9 @@
 package ir.samsont.finance.notifications;
 
 import android.app.Notification;
+import android.content.ComponentName;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
@@ -13,12 +15,24 @@ import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class BluNotificationListenerService extends NotificationListenerService {
     private static volatile boolean listenerConnected = false;
+
+    private static final String BLU_PACKAGE = "com.samanpr.blu";
+    private static final Pattern MONEY_PATTERN = Pattern.compile(
+        "([0-9][0-9,٬،.٫\\s]*)\\s*(ریال|تومان|تومن|rial|toman)",
+        Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern DATE_PATTERN =
+        Pattern.compile("([0-9]{4})[./-]([0-9]{1,2})[./-]([0-9]{1,2})");
+    private static final Pattern TIME_PATTERN =
+        Pattern.compile("([0-9]{1,2}):([0-9]{2})");
 
     public static boolean isListenerConnected() {
         return listenerConnected;
@@ -35,8 +49,8 @@ public class BluNotificationListenerService extends NotificationListenerService 
                     captureBluNotification(notification);
                 }
             }
-        } catch (RuntimeException ignored) {
-            // Future posted notifications are still received through onNotificationPosted.
+        } catch (RuntimeException error) {
+            BluNotificationStore.recordOutcome(getApplicationContext(), "active_notifications_error");
         }
     }
 
@@ -44,6 +58,12 @@ public class BluNotificationListenerService extends NotificationListenerService 
     public void onListenerDisconnected() {
         listenerConnected = false;
         super.onListenerDisconnected();
+        // Android can temporarily unbind notification listeners. Request a system rebind.
+        try {
+            requestRebind(new ComponentName(this, BluNotificationListenerService.class));
+        } catch (RuntimeException error) {
+            BluNotificationStore.recordOutcome(getApplicationContext(), "rebind_error");
+        }
     }
 
     @Override
@@ -51,13 +71,6 @@ public class BluNotificationListenerService extends NotificationListenerService 
         listenerConnected = false;
         super.onDestroy();
     }
-    private static final String BLU_PACKAGE = "com.samanpr.blu";
-    private static final Pattern MONEY_PATTERN =
-        Pattern.compile("([0-9][0-9,٬،.٫]*)\\s*ریال");
-    private static final Pattern DATE_PATTERN =
-        Pattern.compile("([0-9]{4})[./-]([0-9]{1,2})[./-]([0-9]{1,2})");
-    private static final Pattern TIME_PATTERN =
-        Pattern.compile("([0-9]{1,2}):([0-9]{2})");
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
@@ -65,32 +78,50 @@ public class BluNotificationListenerService extends NotificationListenerService 
     }
 
     private void captureBluNotification(StatusBarNotification sbn) {
-        if (sbn == null || !BLU_PACKAGE.equals(sbn.getPackageName())) {
-            // Do not inspect or persist notifications from any other application.
-            return;
-        }
+        if (sbn == null) return;
+        boolean isBlu = BLU_PACKAGE.equals(sbn.getPackageName());
+        BluNotificationStore.recordObserved(
+            getApplicationContext(), isBlu, sbn.getPostTime()
+        );
+        if (!isBlu) return;
 
         Notification notification = sbn.getNotification();
-        if (notification == null || notification.extras == null) return;
-
-        String text = collectBluText(notification.extras);
-        String normalized = normalizeDigits(text);
-        final String direction;
-        final String description;
-        if (normalized.contains("واریز پول")) {
-            direction = "credit";
-            description = "واریز پول";
-        } else if (normalized.contains("برداشت پول")) {
-            direction = "debit";
-            description = "برداشت پول";
-        } else {
-            // Only the two confirmed Blu transaction-notice formats are accepted.
+        if (notification == null || notification.extras == null) {
+            BluNotificationStore.recordOutcome(getApplicationContext(), "empty_extras");
             return;
         }
 
+        String rawText = collectBluText(notification);
+        if (rawText.isEmpty()) {
+            BluNotificationStore.recordOutcome(getApplicationContext(), "empty_text");
+            return;
+        }
+
+        String normalized = normalizeText(rawText);
+        boolean credit = containsAny(normalized,
+            "واریز", "دریافت وجه", "دریافت پول", "افزایش موجودی", "به حساب شما");
+        boolean debit = containsAny(normalized,
+            "برداشت", "خرید", "پرداخت", "کسر مبلغ", "کسر از حساب", "خروج وجه", "از حساب شما");
+
+        // "انتقال وجه" by itself has no direction. Use its explicit source/destination wording.
+        if (!credit && normalized.contains("انتقال") && normalized.contains("به حساب")) credit = true;
+        if (!debit && normalized.contains("انتقال") && normalized.contains("از حساب")) debit = true;
+        if (credit == debit) {
+            // Do not invent a direction. Keep a local diagnostic counter so format changes are visible.
+            BluNotificationStore.recordOutcome(getApplicationContext(), "unrecognized_format");
+            return;
+        }
+
+        String direction = credit ? "credit" : "debit";
+        String description = credit ? "واریز پول" : "برداشت پول";
+
         Matcher moneyMatcher = MONEY_PATTERN.matcher(normalized);
-        Long amount = moneyMatcher.find() ? parseMoney(moneyMatcher.group(1)) : null;
-        Long balance = moneyMatcher.find() ? parseMoney(moneyMatcher.group(1)) : null;
+        Long amount = moneyMatcher.find()
+            ? parseMoney(moneyMatcher.group(1), moneyMatcher.group(2))
+            : null;
+        Long balance = moneyMatcher.find()
+            ? parseMoney(moneyMatcher.group(1), moneyMatcher.group(2))
+            : null;
 
         Matcher dateMatcher = DATE_PATTERN.matcher(normalized);
         String jalaliDate = dateMatcher.find()
@@ -128,41 +159,77 @@ public class BluNotificationListenerService extends NotificationListenerService 
             event.put("postedAt", postedAt);
             event.put("parseStatus",
                 amount == null || jalaliDate == null || time == null ? "needs_review" : "parsed");
-            BluNotificationStore.enqueue(getApplicationContext(), event);
-        } catch (JSONException ignored) {
-            // Malformed event data is discarded; no bank data is sent outside the device.
+
+            int enqueueResult = BluNotificationStore.enqueue(getApplicationContext(), event);
+            if (enqueueResult > 0) {
+                BluNotificationStore.recordOutcome(getApplicationContext(), "captured");
+            } else if (enqueueResult == 0) {
+                BluNotificationStore.recordOutcome(getApplicationContext(), "duplicate");
+            } else {
+                BluNotificationStore.recordOutcome(getApplicationContext(), "storage_error");
+            }
+        } catch (JSONException error) {
+            BluNotificationStore.recordOutcome(getApplicationContext(), "storage_error");
         }
     }
 
-    private static String collectBluText(Bundle extras) {
-        StringBuilder text = new StringBuilder();
-        java.util.LinkedHashSet<String> uniqueLines = new java.util.LinkedHashSet<>();
-        append(uniqueLines, extras.getCharSequence(Notification.EXTRA_TITLE));
+    private static String collectBluText(Notification notification) {
+        Bundle extras = notification.extras;
+        Set<String> lines = new LinkedHashSet<>();
+        append(lines, extras.getCharSequence(Notification.EXTRA_TITLE));
+        append(lines, extras.getCharSequence(Notification.EXTRA_TITLE_BIG));
+        append(lines, extras.getCharSequence(Notification.EXTRA_TEXT));
+        append(lines, extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+        append(lines, extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
+        append(lines, extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
+        append(lines, extras.getCharSequence(Notification.EXTRA_INFO_TEXT));
+        append(lines, notification.tickerText);
 
-        // Prefer expanded text lines, then BIG_TEXT, then the collapsed preview.
-        // Mixing collapsed and expanded variants can duplicate an amount and corrupt
-        // the second monetary match (the account balance).
-        CharSequence[] lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
-        if (lines != null && lines.length > 0) {
-            for (CharSequence line : lines) append(uniqueLines, line);
-        } else {
-            CharSequence expanded = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
-            append(uniqueLines, expanded != null ? expanded : extras.getCharSequence(Notification.EXTRA_TEXT));
+        CharSequence[] expandedLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if (expandedLines != null) {
+            for (CharSequence line : expandedLines) append(lines, line);
         }
-        append(uniqueLines, extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
-        append(uniqueLines, extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
 
-        for (String line : uniqueLines) {
+        // Some banking apps use MessagingStyle, where the visible body is in EXTRA_MESSAGES.
+        Parcelable[] messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+        if (messages != null) {
+            for (Parcelable message : messages) {
+                if (message instanceof Bundle) {
+                    Bundle item = (Bundle) message;
+                    append(lines, item.getCharSequence("text"));
+                    append(lines, item.getCharSequence("sender"));
+                }
+            }
+        }
+
+        StringBuilder text = new StringBuilder();
+        for (String line : lines) {
             if (text.length() > 0) text.append('\n');
             text.append(line);
         }
         return text.toString();
     }
 
-    private static void append(java.util.Set<String> target, CharSequence value) {
+    private static void append(Set<String> target, CharSequence value) {
         if (value == null) return;
         String item = value.toString().trim();
         if (!item.isEmpty()) target.add(item);
+    }
+
+    private static String normalizeText(String input) {
+        return normalizeDigits(input)
+            .replace('ي', 'ی')
+            .replace('ى', 'ی')
+            .replace('ك', 'ک')
+            .replace('\u200c', ' ')
+            .toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean containsAny(String text, String... needles) {
+        for (String needle : needles) {
+            if (text.contains(needle)) return true;
+        }
+        return false;
     }
 
     private static String normalizeDigits(String input) {
@@ -176,12 +243,17 @@ public class BluNotificationListenerService extends NotificationListenerService 
         return output.toString();
     }
 
-    private static Long parseMoney(String raw) {
+    private static Long parseMoney(String raw, String currency) {
         String digits = raw.replaceAll("[^0-9]", "");
         if (digits.isEmpty()) return null;
         try {
-            return Long.parseLong(digits);
-        } catch (NumberFormatException ignored) {
+            long value = Long.parseLong(digits);
+            if ("تومان".equals(currency) || "تومن".equals(currency)
+                || "toman".equalsIgnoreCase(currency)) {
+                return Math.multiplyExact(value, 10L);
+            }
+            return value;
+        } catch (NumberFormatException | ArithmeticException ignored) {
             return null;
         }
     }
@@ -194,7 +266,6 @@ public class BluNotificationListenerService extends NotificationListenerService 
             for (byte item : digest) output.append(String.format(Locale.US, "%02x", item));
             return output.toString();
         } catch (NoSuchAlgorithmException error) {
-            // Android always provides SHA-256; this fallback is only defensive.
             return Integer.toHexString(value.hashCode()) + "-" + value.length();
         }
     }

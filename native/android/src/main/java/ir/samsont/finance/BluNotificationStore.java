@@ -16,19 +16,86 @@ public final class BluNotificationStore {
     private static final int MAX_PENDING = 1500;
     private static final Object LOCK = new Object();
 
+    private static final String D_OBSERVED = "diag_observed";
+    private static final String D_BLU_OBSERVED = "diag_blu_observed";
+    private static final String D_CAPTURED = "diag_captured";
+    private static final String D_UNRECOGNIZED = "diag_unrecognized";
+    private static final String D_EMPTY = "diag_empty";
+    private static final String D_DUPLICATE = "diag_duplicate";
+    private static final String D_STORAGE_ERROR = "diag_storage_error";
+    private static final String D_LAST_NOTIFICATION = "diag_last_notification";
+    private static final String D_LAST_BLU_NOTIFICATION = "diag_last_blu_notification";
+    private static final String D_LAST_OUTCOME = "diag_last_outcome";
+
     private BluNotificationStore() {}
 
-    public static void enqueue(Context context, JSONObject event) {
+    public static void recordObserved(Context context, boolean fromBlu, long postedAt) {
+        synchronized (LOCK) {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            SharedPreferences.Editor editor = prefs.edit()
+                .putInt(D_OBSERVED, prefs.getInt(D_OBSERVED, 0) + 1)
+                .putLong(D_LAST_NOTIFICATION, Math.max(0L, postedAt));
+            if (fromBlu) {
+                editor.putInt(D_BLU_OBSERVED, prefs.getInt(D_BLU_OBSERVED, 0) + 1)
+                    .putLong(D_LAST_BLU_NOTIFICATION, Math.max(0L, postedAt));
+            }
+            editor.apply();
+        }
+    }
+
+    public static void recordOutcome(Context context, String outcome) {
+        synchronized (LOCK) {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            SharedPreferences.Editor editor = prefs.edit().putString(D_LAST_OUTCOME, outcome);
+            if ("captured".equals(outcome)) {
+                editor.putInt(D_CAPTURED, prefs.getInt(D_CAPTURED, 0) + 1);
+            } else if ("unrecognized_format".equals(outcome)) {
+                editor.putInt(D_UNRECOGNIZED, prefs.getInt(D_UNRECOGNIZED, 0) + 1);
+            } else if ("empty_extras".equals(outcome) || "empty_text".equals(outcome)) {
+                editor.putInt(D_EMPTY, prefs.getInt(D_EMPTY, 0) + 1);
+            } else if ("duplicate".equals(outcome)) {
+                editor.putInt(D_DUPLICATE, prefs.getInt(D_DUPLICATE, 0) + 1);
+            } else if ("storage_error".equals(outcome)) {
+                editor.putInt(D_STORAGE_ERROR, prefs.getInt(D_STORAGE_ERROR, 0) + 1);
+            }
+            editor.apply();
+        }
+    }
+
+    public static JSONObject getDiagnostics(Context context) {
+        synchronized (LOCK) {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            JSONObject result = new JSONObject();
+            try {
+                result.put("observedCount", prefs.getInt(D_OBSERVED, 0));
+                result.put("bluObservedCount", prefs.getInt(D_BLU_OBSERVED, 0));
+                result.put("capturedCount", prefs.getInt(D_CAPTURED, 0));
+                result.put("unrecognizedCount", prefs.getInt(D_UNRECOGNIZED, 0));
+                result.put("emptyCount", prefs.getInt(D_EMPTY, 0));
+                result.put("duplicateCount", prefs.getInt(D_DUPLICATE, 0));
+                result.put("storageErrorCount", prefs.getInt(D_STORAGE_ERROR, 0));
+                result.put("lastNotificationAt", prefs.getLong(D_LAST_NOTIFICATION, 0L));
+                result.put("lastBluNotificationAt", prefs.getLong(D_LAST_BLU_NOTIFICATION, 0L));
+                result.put("lastOutcome", prefs.getString(D_LAST_OUTCOME, "not_tested"));
+                result.put("pendingCount", readPending(prefs).length());
+            } catch (JSONException ignored) {
+                // All values are primitive; this is defensive only.
+            }
+            return result;
+        }
+    }
+
+    public static int enqueue(Context context, JSONObject event) {
         synchronized (LOCK) {
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             JSONArray current = readPending(prefs);
             String id = event.optString("id", "");
-            if (id.isEmpty()) return;
+            if (id.isEmpty()) return -1;
 
             for (int i = 0; i < current.length(); i++) {
                 JSONObject existing = current.optJSONObject(i);
                 if (existing != null && id.equals(existing.optString("id"))) {
-                    return;
+                    return 0;
                 }
             }
 
@@ -37,7 +104,7 @@ public final class BluNotificationStore {
                 current.remove(0);
             }
             // commit() is intentional: persist before the notification callback returns.
-            prefs.edit().putString(KEY_PENDING, current.toString()).commit();
+            return prefs.edit().putString(KEY_PENDING, current.toString()).commit() ? 1 : -1;
         }
     }
 

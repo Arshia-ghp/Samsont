@@ -16,7 +16,7 @@ import { formatGroupedAmount, parseGroupedAmount, parseOptionalGroupedAmount } f
 import { toBluBankEvent } from './domain/blu-bank-events';
 import { parseBluStatementBytes, classifyBluStatementRow, findBluStatementManualCandidates, matchBluStatementNotifications, type ParsedBluStatement } from './domain/blu-statement';
 import type { BluBankEvent, BluStatementRow } from './domain/types';
-import BluNotifications from './plugins/blu-notifications';
+import BluNotifications, { type NativeBluDiagnostics } from './plugins/blu-notifications';
 
 const money=(n:number)=>new Intl.NumberFormat('en-US',{maximumFractionDigits:0}).format(Math.round(n))+' ریال';
 const id=()=>crypto.randomUUID();
@@ -65,7 +65,7 @@ function readableText(hex:string){const l=luminance(hex),dark='#17231D';const da
 function hexWithAlpha(hex:string,alpha:number){const n=Number.parseInt(hex.replace('#',''),16);return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+alpha+')';}
 function App(){
  const [startupError,setStartupError]=useState('');
- const [ready,setReady]=useState(false),[tab,setTab]=useState<Tab>('home'),[transactions,setTransactions]=useState<Transaction[]>([]),[categories,setCategories]=useState<Category[]>([]),[assets,setAssets]=useState<InvestmentAsset[]>([]),[trades,setTrades]=useState<InvestmentTrade[]>([]),[bankEvents,setBankEvents]=useState<BluBankEvent[]>([]),[bankStatementRows,setBankStatementRows]=useState<BluStatementRow[]>([]),[bluAccess,setBluAccess]=useState<boolean|null>(null),[bluListenerConnected,setBluListenerConnected]=useState(false);
+ const [ready,setReady]=useState(false),[tab,setTab]=useState<Tab>('home'),[transactions,setTransactions]=useState<Transaction[]>([]),[categories,setCategories]=useState<Category[]>([]),[assets,setAssets]=useState<InvestmentAsset[]>([]),[trades,setTrades]=useState<InvestmentTrade[]>([]),[bankEvents,setBankEvents]=useState<BluBankEvent[]>([]),[bankStatementRows,setBankStatementRows]=useState<BluStatementRow[]>([]),[bluAccess,setBluAccess]=useState<boolean|null>(null),[bluListenerConnected,setBluListenerConnected]=useState(false),[bluDiagnostics,setBluDiagnostics]=useState<NativeBluDiagnostics|null>(null);
  const [period,setPeriod]=useState<Period>('month'),[customFromText,setCustomFromText]=useState(toJalaliLabel(range('month')[0])),[customToText,setCustomToText]=useState(toJalaliLabel(todayIso())),[toast,setToast]=useState(''),[search,setSearch]=useState(''),[kind,setKind]=useState<TransactionKind>('expense'),[amount,setAmount]=useState(''),[date,setDate]=useState(todayIso()),[dateText,setDateText]=useState(toJalaliLabel(todayIso())),[categoryId,setCategoryId]=useState('food'),[source,setSource]=useState(''),[counterparty,setCounterparty]=useState(''),[note,setNote]=useState(''),[newCategoryName,setNewCategoryName]=useState(''),[messagesEnabled,setMessagesEnabled]=useState(true),[accountingMethod,setAccountingMethod]=useState<'FIFO'|'AVERAGE'>('FIFO'),[paletteId,setPaletteId]=useState('forest'),[darkMode,setDarkMode]=useState(true),[editing,setEditing]=useState<string|null>(null),[smartText,setSmartText]=useState('');
  const [assetName,setAssetName]=useState(''),[assetKind,setAssetKind]=useState<'stock'|'gold'|'other'>('stock'),[assetUnit,setAssetUnit]=useState('واحد'),[assetId,setAssetId]=useState(''),[renamingAsset,setRenamingAsset]=useState<string|null>(null),[assetNameDraft,setAssetNameDraft]=useState(''),[tradeSide,setTradeSide]=useState<'buy'|'sell'>('buy'),[tradeQty,setTradeQty]=useState(''),[tradePrice,setTradePrice]=useState(''),[tradeFee,setTradeFee]=useState('0'),[tradeTax,setTradeTax]=useState('0'),[tradeDateText,setTradeDateText]=useState(toJalaliLabel(todayIso())),[marketPrice,setMarketPrice]=useState('');
  const [statementPreview,setStatementPreview]=useState<StatementPreview|null>(null),[statementBusy,setStatementBusy]=useState(false);
@@ -145,6 +145,7 @@ function App(){
   try{
    const access=await BluNotifications.hasAccess();
    setBluAccess(access.enabled);setBluListenerConnected(Boolean(access.connected));
+   setBluDiagnostics(await BluNotifications.getDiagnostics());
    if(access.enabled)setBluSetupOpen(false);
    if(access.enabled){
     const response=await BluNotifications.getPendingNotifications();
@@ -187,6 +188,7 @@ function App(){
       }
      });
      await BluNotifications.acknowledgeNotifications({ids:uniqueMapped.map(event=>event.id)});
+     setBluDiagnostics(await BluNotifications.getDiagnostics());
     }
    }
    setBankEvents(await db.bankEvents.orderBy('receivedAt').reverse().toArray());
@@ -201,6 +203,7 @@ function App(){
   try{
    const access=await BluNotifications.hasAccess();
    setBluAccess(access.enabled);setBluListenerConnected(Boolean(access.connected));
+   setBluDiagnostics(await BluNotifications.getDiagnostics());
    if(access.enabled){setToast('دسترسی اعلان‌های بلو از قبل فعال است.');return;}
    setBluSetupOpen(true);
   }catch{setBluSetupOpen(true);setToast('وضعیت دسترسی خوانده نشد؛ راهنمای فعال‌سازی را دنبال کن.');}
@@ -217,6 +220,7 @@ function App(){
   try{
    const access=await BluNotifications.hasAccess();
    setBluAccess(access.enabled);setBluListenerConnected(Boolean(access.connected));
+   setBluDiagnostics(await BluNotifications.getDiagnostics());
    if(access.enabled){
     setBluSetupOpen(false);
     await syncBluNotifications(false);
@@ -726,6 +730,21 @@ function App(){
  <div className="panel bank-connect-panel">
   <div className="panel-heading"><div><span className="eyebrow">BLU NOTIFICATION READER</span><h3>دریافت خودکار اعلان‌های بلو</h3></div><span className={bluAccess?'status-ok':'muted'}>{bluAccess?(bluListenerConnected?'● فعال و متصل':'● مجوز فعال؛ سرویس در حال اتصال'):'● غیرفعال'}</span></div>
   <p className="muted">سامسونت فقط اعلان‌های برنامهٔ بلو را می‌خواند. اعلان‌ها ابتدا روی همین گوشی ذخیره می‌شوند و پس از انتقال امن به صندوق محلی، از صف موقت اندروید پاک می‌شوند.</p>
+  {Capacitor.getPlatform()==='android'&&bluDiagnostics&&<div className="blu-diagnostics" aria-live="polite">
+   <b>گزارش فنی دریافت اعلان</b>
+   <div className="bank-event-meta">
+    <span>کل اعلان‌های دیده‌شده: {bluDiagnostics.observedCount.toLocaleString('fa-IR')}</span>
+    <span>اعلان‌های بلو: {bluDiagnostics.bluObservedCount.toLocaleString('fa-IR')}</span>
+    <span>ثبت‌شده در صف اندروید: {bluDiagnostics.capturedCount.toLocaleString('fa-IR')}</span>
+    <span>قالب ناشناخته: {bluDiagnostics.unrecognizedCount.toLocaleString('fa-IR')}</span>
+    <span>اعلان بدون متن: {bluDiagnostics.emptyCount.toLocaleString('fa-IR')}</span>
+    <span>تکراری: {bluDiagnostics.duplicateCount.toLocaleString('fa-IR')}</span>
+    <span>خطای ذخیره: {bluDiagnostics.storageErrorCount.toLocaleString('fa-IR')}</span>
+    <span>در صف موقت اندروید: {bluDiagnostics.pendingCount.toLocaleString('fa-IR')}</span>
+    <span>آخرین اعلان بلو: {bluDiagnostics.lastBluNotificationAt>0?new Date(bluDiagnostics.lastBluNotificationAt).toLocaleString('fa-IR'):'هنوز ثبت نشده'}</span>
+   </div>
+   <p className="hint">{bluAccess===false?'دسترسی Notification access هنوز فعال نیست.':!bluListenerConnected?'مجوز فعال است اما سرویس دریافت اندروید هنوز اتصال خود را اعلام نکرده است.':bluDiagnostics.bluObservedCount===0?'سرویس متصل است، اما هنوز هیچ اعلان از بستهٔ بلو به callback سرویس نرسیده است.':bluDiagnostics.capturedCount===0&&bluDiagnostics.unrecognizedCount>0?'اعلان‌های بلو به گوشی رسیده‌اند، اما قالب متنشان شناخته نشده است؛ نتیجهٔ آخر: '+bluDiagnostics.lastOutcome:bluDiagnostics.capturedCount>0?'لایهٔ Native اعلان بلو را دریافت و در صف محلی ثبت کرده است. اگر در صندوق چیزی نمی‌بینی، مشکل در انتقال به دفتر محلی یا نمایش است.':'اعلان بلو دیده شده اما متن کافی برای تشخیص نوع تراکنش نداشته است؛ نتیجهٔ آخر: '+bluDiagnostics.lastOutcome}</p>
+  </div>}
   <div className="settings-actions">
    {Capacitor.getPlatform()==='android'&&<button className="primary-btn" type="button" onClick={()=>void showBluPermissionGuide()}>{bluAccess?'بررسی وضعیت دسترسی':'راهنمای فعال‌سازی دسترسی'}</button>}
    <button className="secondary-btn" type="button" onClick={()=>void syncBluNotifications(true)}><RefreshCw size={16}/> بررسی اعلان‌های جدید</button>
@@ -772,6 +791,7 @@ function App(){
     {statementPreview.ambiguousCount>0&&<span>تطبیق مبهم: {statementPreview.ambiguousCount.toLocaleString('fa-IR')}</span>}
    </div>
    <p className="hint status-ok">جمع واریزها، برداشت‌ها و معادلهٔ ماندهٔ ابتدا و انتهای دوره با خلاصهٔ خود بانک تطبیق دارد.</p>
+   {Capacitor.getPlatform()==='android'&&<p className="hint">برای گوشی Honor، از Settings بخش App launch یا راه‌اندازی برنامه‌ها، مدیریت خودکار سامسونت را خاموش و Auto-launch، Secondary launch و Run in background را روشن کن. در Battery optimization نیز سامسونت را از بهینه‌سازی باتری مستثنا کن و کارت برنامه را در صفحهٔ برنامه‌های اخیر قفل کن.</p>}
    <div className="settings-actions">
     <button className="primary-btn" type="button" disabled={statementBusy||statementPreview.newCount===0} onClick={()=>void importBluStatement()}><FileSpreadsheet size={16}/> تطبیق و ثبت ردیف‌های جدید</button>
     <button className="secondary-btn" type="button" disabled={statementBusy} onClick={()=>setStatementPreview(null)}>لغو پیش‌نمایش</button>
@@ -827,7 +847,7 @@ function App(){
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">PREFERENCES</span><h3>ترجیحات برنامه</h3></div></div><label className="setting-line"><span><b>پیام‌های شکرگزاری</b><small>یادآوری شکر نعمت‌ها پس از ثبت تراکنش</small></span><input type="checkbox" checked={messagesEnabled} onChange={async e=>{const enabled=e.target.checked;setMessagesEnabled(enabled);await savePreferences({messagesEnabled:enabled});setToast(randomActionMessage());}}/></label><div className="setting-line"><span><b>روش محاسبه بهای تمام‌شده</b><small>مبنای محاسبه سود و زیان معاملات فروش</small></span><select className="period-select" value={accountingMethod} onChange={async e=>{const next=e.target.value as 'FIFO'|'AVERAGE';setAccountingMethod(next);await savePreferences({accountingMethod:next});showGratitude('روش محاسبه ذخیره شد.');}}><option value="FIFO">FIFO</option><option value="AVERAGE">میانگین موزون</option></select></div><div className="accounting-method-help" aria-live="polite">{accountingMethod==="FIFO"?<><b>FIFO — اولین خرید، اولین فروش</b><p>در هر فروش، سامسونت بهای واحدها را از قدیمی‌ترین خریدهایی که هنوز در موجودی باقی مانده‌اند محاسبه می‌کند. کارمزد و مالیات خرید به بهای همان خرید اضافه می‌شود و کارمزد و مالیات فروش از مبلغ فروش کسر می‌شود.</p><small>مثال بدون کارمزد: ۱۰ واحد با قیمت ۱۰۰ و سپس ۱۰ واحد با قیمت ۱۵۰ می‌خری. با فروش ۱۰ واحد، بهای تمام‌شدهٔ فروش ۱٬۰۰۰ است؛ چون خرید اول مصرف می‌شود.</small></>:<><b>میانگین موزون متحرک</b><p>پیش از هر فروش، سامسونت بهای دفتری کل موجودی را بر تعداد واحدهای باقی‌مانده تقسیم می‌کند و بهای فروش را با همین میانگین محاسبه می‌کند. هر خرید جدید، با احتساب کارمزد و مالیات، میانگین موجودی را تغییر می‌دهد.</p><small>مثال بدون کارمزد: ۱۰ واحد با قیمت ۱۰۰ و سپس ۱۰ واحد با قیمت ۱۵۰ می‌خری. میانگین هر واحد ۱۲۵ می‌شود؛ پس فروش ۱۰ واحد، بهای تمام‌شدهٔ ۱٬۲۵۰ خواهد داشت.</small></>}</div><div className="setting-line"><span><b>حداقل تاریخ قابل ثبت</b><small>۱۹ اردیبهشت ۱۴۰۵</small></span><b>۱۴۰۵/۰۲/۱۹</b></div><div className="setting-line"><span><b>واحد پول</b><small>واحد استاندارد تراکنش‌ها و دارایی‌های سامسونت</small></span><b>ریال (IRR)</b></div><div className="setting-line"><span><b>ذخیره‌سازی</b><small>IndexedDB روی همین دستگاه</small></span><span className="status-ok">فعال</span></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORIES</span><h3>دسته‌بندی هزینه‌ها</h3></div></div><form className="asset-form" onSubmit={addCategory}><input className="field" placeholder="نام دسته‌بندی جدید" value={newCategoryName} onChange={e=>setNewCategoryName(e.target.value)}/><button className="primary-btn"><Plus size={16}/> افزودن</button></form>{categories.map(c=><div className="category-row" key={c.id}><span>{c.icon}</span><b>{c.name}</b><span className={c.active?'status-ok':'muted'}>{c.active?'فعال':'غیرفعال'}</span><button className="mini-action" onClick={()=>renameCategory(c)}>ویرایش</button><button className="mini-action" onClick={()=>toggleCategory(c)}>{c.active?'غیرفعال':'فعال'}</button></div>)}</div>
  </section>}
- <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۱۴</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
+ <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۱۶</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
 }
 function BluPendingReviewCard({event,categories,onConfirm,onIgnore}:{
  event:BluBankEvent;
