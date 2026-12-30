@@ -39,6 +39,24 @@ public class BluNotificationsPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getDiagnostics(PluginCall call) {
+        org.json.JSONObject diagnostics = BluNotificationStore.getDiagnostics(getContext());
+        JSObject result = new JSObject();
+        result.put("observedCount", diagnostics.optInt("observedCount", 0));
+        result.put("bluObservedCount", diagnostics.optInt("bluObservedCount", 0));
+        result.put("capturedCount", diagnostics.optInt("capturedCount", 0));
+        result.put("unrecognizedCount", diagnostics.optInt("unrecognizedCount", 0));
+        result.put("emptyCount", diagnostics.optInt("emptyCount", 0));
+        result.put("duplicateCount", diagnostics.optInt("duplicateCount", 0));
+        result.put("storageErrorCount", diagnostics.optInt("storageErrorCount", 0));
+        result.put("lastNotificationAt", diagnostics.optLong("lastNotificationAt", 0L));
+        result.put("lastBluNotificationAt", diagnostics.optLong("lastBluNotificationAt", 0L));
+        result.put("lastOutcome", diagnostics.optString("lastOutcome", "not_tested"));
+        result.put("pendingCount", diagnostics.optInt("pendingCount", 0));
+        call.resolve(result);
+    }
+
+    @PluginMethod
     public void openAppDetailsSettings(PluginCall call) {
         try {
             Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
