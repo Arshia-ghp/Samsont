@@ -120,6 +120,7 @@ function App(){
   };
  },[]);
  useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),5200);return()=>clearTimeout(t);},[toast]);
+ useEffect(()=>{if(ready&&tab==='bank'&&Capacitor.getPlatform()==='android')void syncBluNotifications(false);},[ready,tab]);
  useEffect(()=>{
   if(!ready||!Capacitor.isNativePlatform())return;
   let active=true;let syncing=false;
@@ -828,8 +829,8 @@ function App(){
      ? <BluPendingReviewCard key={event.id} event={event} categories={categories} onConfirm={recordBankEvent} onIgnore={ignoreBankEvent}/>
      : <article className="bank-event" key={event.id}>
         <div className="bank-event-top">
-         <span className={event.direction==="credit"?"bank-direction credit":"bank-direction debit"}>{event.direction==="credit"?"واریز پول":"برداشت پول"}</span>
-         <b className={event.direction==="credit"?"positive":"negative"}>{event.amount===null?"مبلغ نامشخص":money(event.amount)}</b>
+         <span className={event.direction==="credit"?"bank-direction credit":event.direction==="debit"?"bank-direction debit":"bank-direction"}>{event.direction==="credit"?"واریز پول":event.direction==="debit"?"برداشت پول":"نوع تراکنش نامشخص"}</span>
+         <b className={event.direction==="credit"?"positive":event.direction==="debit"?"negative":""}>{event.amount===null?"مبلغ نامشخص":money(event.amount)}</b>
         </div>
         <div className="bank-event-meta"><span>{event.jalaliDate||toJalaliLabel(event.date)}</span><span>{event.time||"ساعت نامشخص"}</span>{event.balance!==null&&<span>موجودی پس از تراکنش: {money(event.balance)}</span>}</div>
         <div className="bank-event-status">{event.status==="imported"?"ثبت‌شده در دفتر مالی":"نادیده گرفته‌شده"}</div>
@@ -847,7 +848,7 @@ function App(){
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">PREFERENCES</span><h3>ترجیحات برنامه</h3></div></div><label className="setting-line"><span><b>پیام‌های شکرگزاری</b><small>یادآوری شکر نعمت‌ها پس از ثبت تراکنش</small></span><input type="checkbox" checked={messagesEnabled} onChange={async e=>{const enabled=e.target.checked;setMessagesEnabled(enabled);await savePreferences({messagesEnabled:enabled});setToast(randomActionMessage());}}/></label><div className="setting-line"><span><b>روش محاسبه بهای تمام‌شده</b><small>مبنای محاسبه سود و زیان معاملات فروش</small></span><select className="period-select" value={accountingMethod} onChange={async e=>{const next=e.target.value as 'FIFO'|'AVERAGE';setAccountingMethod(next);await savePreferences({accountingMethod:next});showGratitude('روش محاسبه ذخیره شد.');}}><option value="FIFO">FIFO</option><option value="AVERAGE">میانگین موزون</option></select></div><div className="accounting-method-help" aria-live="polite">{accountingMethod==="FIFO"?<><b>FIFO — اولین خرید، اولین فروش</b><p>در هر فروش، سامسونت بهای واحدها را از قدیمی‌ترین خریدهایی که هنوز در موجودی باقی مانده‌اند محاسبه می‌کند. کارمزد و مالیات خرید به بهای همان خرید اضافه می‌شود و کارمزد و مالیات فروش از مبلغ فروش کسر می‌شود.</p><small>مثال بدون کارمزد: ۱۰ واحد با قیمت ۱۰۰ و سپس ۱۰ واحد با قیمت ۱۵۰ می‌خری. با فروش ۱۰ واحد، بهای تمام‌شدهٔ فروش ۱٬۰۰۰ است؛ چون خرید اول مصرف می‌شود.</small></>:<><b>میانگین موزون متحرک</b><p>پیش از هر فروش، سامسونت بهای دفتری کل موجودی را بر تعداد واحدهای باقی‌مانده تقسیم می‌کند و بهای فروش را با همین میانگین محاسبه می‌کند. هر خرید جدید، با احتساب کارمزد و مالیات، میانگین موجودی را تغییر می‌دهد.</p><small>مثال بدون کارمزد: ۱۰ واحد با قیمت ۱۰۰ و سپس ۱۰ واحد با قیمت ۱۵۰ می‌خری. میانگین هر واحد ۱۲۵ می‌شود؛ پس فروش ۱۰ واحد، بهای تمام‌شدهٔ ۱٬۲۵۰ خواهد داشت.</small></>}</div><div className="setting-line"><span><b>حداقل تاریخ قابل ثبت</b><small>۱۹ اردیبهشت ۱۴۰۵</small></span><b>۱۴۰۵/۰۲/۱۹</b></div><div className="setting-line"><span><b>واحد پول</b><small>واحد استاندارد تراکنش‌ها و دارایی‌های سامسونت</small></span><b>ریال (IRR)</b></div><div className="setting-line"><span><b>ذخیره‌سازی</b><small>IndexedDB روی همین دستگاه</small></span><span className="status-ok">فعال</span></div></div>
  <div className="panel"><div className="panel-heading"><div><span className="eyebrow">CATEGORIES</span><h3>دسته‌بندی هزینه‌ها</h3></div></div><form className="asset-form" onSubmit={addCategory}><input className="field" placeholder="نام دسته‌بندی جدید" value={newCategoryName} onChange={e=>setNewCategoryName(e.target.value)}/><button className="primary-btn"><Plus size={16}/> افزودن</button></form>{categories.map(c=><div className="category-row" key={c.id}><span>{c.icon}</span><b>{c.name}</b><span className={c.active?'status-ok':'muted'}>{c.active?'فعال':'غیرفعال'}</span><button className="mini-action" onClick={()=>renameCategory(c)}>ویرایش</button><button className="mini-action" onClick={()=>toggleCategory(c)}>{c.active?'غیرفعال':'فعال'}</button></div>)}</div>
  </section>}
- <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۱۶</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
+ <footer className="footer">سامسونت · دفتر ثبت و مدیریت امور مالی <span>نسخه ۰.۱.۱۷</span></footer></main>{toast&&<div className="toast"><span>✦</span>{toast}</div>}<nav className="mobile-nav"><button onClick={()=>setTab('home')} className={tab==='home'?'active':''}><LayoutDashboard/>خانه</button><button onClick={()=>setTab('history')} className={tab==='history'?'active':''}><ReceiptText/>تراکنش</button><button onClick={()=>setTab('invest')} className={tab==='invest'?'active':''}><ChartNoAxesCombined/>سرمایه</button><button onClick={()=>setTab('bank')} className={tab==='bank'?'active':''}><BellRing/>بلو</button><button onClick={()=>setTab('settings')} className={tab==='settings'?'active':''}><Settings/>تنظیمات</button></nav></div>
 }
 function BluPendingReviewCard({event,categories,onConfirm,onIgnore}:{
  event:BluBankEvent;
@@ -855,9 +856,9 @@ function BluPendingReviewCard({event,categories,onConfirm,onIgnore}:{
  onConfirm:(event:BluBankEvent,draft:BluEventDraft)=>Promise<void>;
  onIgnore:(event:BluBankEvent)=>Promise<void>;
 }){
- const initialKind:TransactionKind=event.direction==="credit"?"income":"expense";
+ const initialKind:TransactionKind|""=event.direction==="credit"?"income":event.direction==="debit"?"expense":"";
  const availableCategories=categories.filter(category=>category.active);
- const [kind,setKind]=useState<TransactionKind>(initialKind);
+ const [kind,setKind]=useState<TransactionKind|''>(initialKind);
  const [amount,setAmount]=useState(event.amount===null?"":formatGroupedAmount(event.amount));
  const [dateText,setDateText]=useState(event.jalaliDate||toJalaliLabel(event.date));
  const [categoryId,setCategoryId]=useState(availableCategories.find(category=>category.id==="other")?.id||availableCategories[0]?.id||"");
@@ -877,13 +878,14 @@ function BluPendingReviewCard({event,categories,onConfirm,onIgnore}:{
  }
  const numericAmount=parseGroupedAmount(amount);
  const validAmount=Number.isSafeInteger(numericAmount)&&numericAmount>0;
- const validCategory=kind!=="expense"||availableCategories.some(category=>category.id===categoryId);
+ const validKind=kind!=="";
+  const validCategory=kind!=="expense"||availableCategories.some(category=>category.id===categoryId);
  const handleSubmit=async(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault();
-  if(!validAmount||!validDate||!validCategory)return;
+  if(!validKind||!validAmount||!validDate||!validCategory)return;
   const isoDate=resolvedDate;
   const draft:BluEventDraft={
-   kind,amount:numericAmount,date:isoDate,
+   kind:kind as TransactionKind,amount:numericAmount,date:isoDate,
    categoryId:kind==="expense"?categoryId:undefined,
    source:kind==="income"||kind==="deposit"||kind==="transfer"?source.trim()||undefined:undefined,
    counterparty:kind==="deposit"?counterparty.trim()||undefined:undefined,
@@ -894,14 +896,14 @@ function BluPendingReviewCard({event,categories,onConfirm,onIgnore}:{
  };
  return <article className="bank-event bank-review-card">
   <div className="bank-event-top">
-   <span className={event.direction==="credit"?"bank-direction credit":"bank-direction debit"}>{event.direction==="credit"?"واریز پول":"برداشت پول"}</span>
-   <b className={event.direction==="credit"?"positive":"negative"}>{event.amount===null?"مبلغ نامشخص":money(event.amount)}</b>
+   <span className={event.direction==="credit"?"bank-direction credit":event.direction==="debit"?"bank-direction debit":"bank-direction"}>{event.direction==="credit"?"واریز پول":event.direction==="debit"?"برداشت پول":"نوع تراکنش نامشخص"}</span>
+   <b className={event.direction==="credit"?"positive":event.direction==="debit"?"negative":""}>{event.amount===null?"مبلغ نامشخص":money(event.amount)}</b>
   </div>
   <div className="bank-event-meta"><span>{event.jalaliDate||toJalaliLabel(event.date)}</span><span>{event.time||"ساعت نامشخص"}</span>{event.balance!==null&&<span>موجودی پس از تراکنش: {money(event.balance)}</span>}</div>
   {event.status==="needs_review"&&<div className="bank-event-status">اطلاعات اعلان کامل نیست؛ فیلدهای زیر را بررسی و تکمیل کن.</div>}
   <form className="bank-review-form" onSubmit={handleSubmit}>
    <div className="bank-review-grid">
-    <label className="bank-review-field"><span>ثبت به‌عنوان</span><select className="field" value={kind} onChange={e=>setKind(e.target.value as TransactionKind)}>{event.direction==="credit"?<><option value="income">درآمد</option><option value="deposit">واریزی غیرِدرآمدی</option></>:<><option value="expense">هزینه</option><option value="transfer">انتقال</option></>}</select></label>
+    <label className="bank-review-field"><span>ثبت به‌عنوان</span><select className="field" value={kind} onChange={e=>setKind(e.target.value as TransactionKind|'')}>{event.direction==="credit"?<><option value="income">درآمد</option><option value="deposit">واریزی غیرِدرآمدی</option></>:event.direction==="debit"?<><option value="expense">هزینه</option><option value="transfer">انتقال</option></>:<><option value="">نوع تراکنش را انتخاب کن</option><option value="income">درآمد</option><option value="deposit">واریزی غیرِدرآمدی</option><option value="expense">هزینه</option><option value="transfer">انتقال</option></>}</select></label>
     <label className="bank-review-field"><span>مبلغ (ریال)</span><input className="field" inputMode="numeric" dir="ltr" value={amount} onChange={e=>setAmount(formatGroupedAmount(e.target.value))} placeholder="مبلغ تراکنش"/></label>
     <label className="bank-review-field"><span>تاریخ (شمسی)</span><input className="field" inputMode="numeric" dir="ltr" value={dateText} onChange={e=>setDateText(e.target.value.replace(/[^0-9۰-۹٠-٩/]/g,""))} placeholder="۱۴۰۵/۰۲/۱۹"/>{!validDate&&<small className="bank-review-error">تاریخ را به شکل سال/ماه/روز وارد کن.</small>}</label>
     {kind==="expense"&&<label className="bank-review-field"><span>دسته‌بندی هزینه</span><select className="field" value={categoryId} onChange={e=>setCategoryId(e.target.value)}><option value="">انتخاب دسته‌بندی</option>{availableCategories.map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select></label>}
@@ -911,10 +913,11 @@ function BluPendingReviewCard({event,categories,onConfirm,onIgnore}:{
     <label className="bank-review-field bank-review-full"><span>توضیحات (اختیاری)</span><input className="field" value={note} onChange={e=>setNote(e.target.value)} placeholder="شرحی برای یادآوری این تراکنش"/></label>
    </div>
    <div className="bank-review-actions">
-    <button className="primary-btn" type="submit" disabled={busy||!validAmount||!validDate||!validCategory}>{busy?"در حال ثبت…":"تأیید و ثبت نهایی"}</button>
+    <button className="primary-btn" type="submit" disabled={busy||!validKind||!validAmount||!validDate||!validCategory}>{busy?"در حال ثبت…":"تأیید و ثبت نهایی"}</button>
     <button className="mini-action" type="button" disabled={busy} onClick={()=>void onIgnore(event)}>نادیده گرفتن</button>
    </div>
-   {!validAmount&&<small className="bank-review-error">برای تأیید، مبلغ معتبر و بزرگ‌تر از صفر وارد کن.</small>}
+   {!validKind&&<small className="bank-review-error">نوع تراکنش را مشخص کن؛ سامسونت آن را حدس نمی‌زند.</small>}
+    {!validAmount&&<small className="bank-review-error">برای تأیید، مبلغ معتبر و بزرگ‌تر از صفر وارد کن.</small>}
    {kind==="expense"&&!validCategory&&<small className="bank-review-error">یک دسته‌بندی فعال انتخاب کن.</small>}
   </form>
  </article>;

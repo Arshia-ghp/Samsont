@@ -106,14 +106,18 @@ public class BluNotificationListenerService extends NotificationListenerService 
         // "انتقال وجه" by itself has no direction. Use its explicit source/destination wording.
         if (!credit && normalized.contains("انتقال") && normalized.contains("به حساب")) credit = true;
         if (!debit && normalized.contains("انتقال") && normalized.contains("از حساب")) debit = true;
-        if (credit == debit) {
-            // Do not invent a direction. Keep a local diagnostic counter so format changes are visible.
+        boolean hasMoney = MONEY_PATTERN.matcher(normalized).find();
+        boolean transactionEvidence = credit || debit
+            || (hasMoney && containsAny(normalized,
+                "تراکنش", "انتقال", "واریز", "برداشت", "خرید", "پرداخت", "مبلغ", "موفق"));
+        if (!transactionEvidence) {
             BluNotificationStore.recordOutcome(getApplicationContext(), "unrecognized_format");
             return;
         }
-
-        String direction = credit ? "credit" : "debit";
-        String description = credit ? "واریز پول" : "برداشت پول";
+        String direction = credit == debit ? "unknown" : (credit ? "credit" : "debit");
+        String description = "credit".equals(direction) ? "واریز پول"
+            : "debit".equals(direction) ? "برداشت پول"
+            : "تراکنش بلو — نوع نیازمند بررسی";
 
         Matcher moneyMatcher = MONEY_PATTERN.matcher(normalized);
         Long amount = moneyMatcher.find()
@@ -158,7 +162,8 @@ public class BluNotificationListenerService extends NotificationListenerService 
             event.put("description", description);
             event.put("postedAt", postedAt);
             event.put("parseStatus",
-                amount == null || jalaliDate == null || time == null ? "needs_review" : "parsed");
+                "unknown".equals(direction) || amount == null || jalaliDate == null || time == null
+                    ? "needs_review" : "parsed");
 
             int enqueueResult = BluNotificationStore.enqueue(getApplicationContext(), event);
             if (enqueueResult > 0) {
@@ -175,35 +180,32 @@ public class BluNotificationListenerService extends NotificationListenerService 
 
     private static String collectBluText(Notification notification) {
         Bundle extras = notification.extras;
-        Set<String> lines = new LinkedHashSet<>();
-        append(lines, extras.getCharSequence(Notification.EXTRA_TITLE));
-        append(lines, extras.getCharSequence(Notification.EXTRA_TITLE_BIG));
-        append(lines, extras.getCharSequence(Notification.EXTRA_TEXT));
-        append(lines, extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
-        append(lines, extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
-        append(lines, extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
-        append(lines, extras.getCharSequence(Notification.EXTRA_INFO_TEXT));
-        append(lines, notification.tickerText);
-
+        java.util.LinkedHashSet<String> uniqueLines = new java.util.LinkedHashSet<>();
+        CharSequence title = extras.getCharSequence(Notification.EXTRA_TITLE);
+        if (title == null || title.toString().trim().isEmpty()) title = extras.getCharSequence(Notification.EXTRA_TITLE_BIG);
+        append(uniqueLines, title);
+        // Use one body representation; mixing collapsed and expanded copies duplicates amounts.
         CharSequence[] expandedLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
-        if (expandedLines != null) {
-            for (CharSequence line : expandedLines) append(lines, line);
+        if (expandedLines != null && expandedLines.length > 0) {
+            for (CharSequence line : expandedLines) append(uniqueLines, line);
+        } else {
+            CharSequence expanded = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
+            append(uniqueLines, expanded != null && expanded.length() > 0
+                ? expanded : extras.getCharSequence(Notification.EXTRA_TEXT));
         }
-
-        // Some banking apps use MessagingStyle, where the visible body is in EXTRA_MESSAGES.
-        Parcelable[] messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
-        if (messages != null) {
-            for (Parcelable message : messages) {
-                if (message instanceof Bundle) {
-                    Bundle item = (Bundle) message;
-                    append(lines, item.getCharSequence("text"));
-                    append(lines, item.getCharSequence("sender"));
-                }
+        if (uniqueLines.size() <= 1) {
+            android.os.Parcelable[] messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+            if (messages != null) for (android.os.Parcelable message : messages) {
+                if (message instanceof Bundle) append(uniqueLines, ((Bundle) message).getCharSequence("text"));
             }
         }
-
+        if (uniqueLines.size() <= 1) {
+            append(uniqueLines, extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
+            append(uniqueLines, extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
+            append(uniqueLines, notification.tickerText);
+        }
         StringBuilder text = new StringBuilder();
-        for (String line : lines) {
+        for (String line : uniqueLines) {
             if (text.length() > 0) text.append('\n');
             text.append(line);
         }

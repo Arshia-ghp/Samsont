@@ -12,7 +12,7 @@ export interface InvestmentTrade {
 export interface InvestmentAsset { id: string; name: string; symbol?: string; kind: 'stock'|'gold'|'other'; unit: string; currentPrice?: number }
 export interface AppSettings { messagesEnabled: boolean; accountingMethod: 'FIFO'|'AVERAGE'; minDate: string; currency: 'IRR'; paletteId: string; darkMode: boolean }
 
-export type BluBankEventDirection = 'credit' | 'debit';
+export type BluBankEventDirection = 'credit' | 'debit' | 'unknown';
 export type BluStatementRowStatus = 'matched' | 'imported' | 'needs_review' | 'out_of_range' | 'ignored';
 export interface BluStatementRow {
   id: string;

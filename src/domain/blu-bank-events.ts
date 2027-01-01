@@ -51,7 +51,8 @@ export function toBluBankEvent(notification: NativeBluNotification): BluBankEven
     ? notification.balance
     : null;
   const postedAt = Number.isFinite(notification.postedAt) && notification.postedAt > 0 && notification.postedAt <= 8.64e15 ? notification.postedAt : Date.now();
-  const complete = amount !== null && validDate !== null && /^\d{2}:\d{2}$/.test(notification.time || '');
+  const complete = notification.direction !== 'unknown'
+    && amount !== null && validDate !== null && /^\d{2}:\d{2}$/.test(notification.time || '');
 
   return {
     id: notification.id,

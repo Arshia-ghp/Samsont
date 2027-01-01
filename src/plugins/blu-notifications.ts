@@ -3,7 +3,7 @@ import { registerPlugin } from '@capacitor/core';
 export interface NativeBluNotification {
   id: string;
   sourcePackage: string;
-  direction: 'credit' | 'debit';
+  direction: 'credit' | 'debit' | 'unknown';
   amount: number | null;
   balance: number | null;
   jalaliDate: string | null;
